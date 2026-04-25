@@ -1,6 +1,6 @@
 # FPL Stats
 
-Generates an HTML table of the top transferred-in players each gameweek, with stats pulled from the last 5 gameweeks.
+Generates an interactive HTML table of the top transferred-in players each gameweek, with stats pulled from the last 5 gameweeks.
 
 ## Output columns
 
@@ -12,8 +12,11 @@ Generates an HTML table of the top transferred-in players each gameweek, with st
 | Apps | Sofascore | Appearances with >0 minutes in the last 5 GWs |
 | Shots/G | Sofascore | Total shots per game, last 5 GWs |
 | SOT/G | Sofascore | Shots on target per game, last 5 GWs |
+| TOB/G | Premier League Opta API | Touches in opposition box per game, last 5 GWs |
 | Form | FPL API | FPL rolling last-5-GW average |
 | xGI/G | FPL / Opta | Expected goal involvements per game, last 5 GWs |
+
+The table also shows a pinned **averages row** across all listed players, and all columns are **sortable** (click any header). A **position filter** (GKP / DEF / MID / FWD) and **player search** are available above the table.
 
 ## Usage
 
@@ -50,7 +53,9 @@ SS_SEASON_LABEL = "25/26"     # Sofascore season label
 
 ## Player name config
 
-Sofascore player names don't always match FPL web names. The `PLAYER_SS_CONFIG` dictionary at the bottom of `fpl_table.py` maps FPL web names to the substrings used to find each player in Sofascore lineup data:
+### Sofascore (Shots / SOT)
+
+Sofascore player names don't always match FPL web names. The `PLAYER_SS_CONFIG` dictionary maps FPL web names to the substrings used to find each player in Sofascore lineup data:
 
 ```python
 PLAYER_SS_CONFIG = {
@@ -61,7 +66,22 @@ PLAYER_SS_CONFIG = {
 }
 ```
 
-If a player is missing from `PLAYER_SS_CONFIG` the script falls back to their FPL name and team, which works for most players but may fail for those with common surnames or name differences between the two platforms. A warning is printed when the fallback is used.
+If a player is missing the script falls back to their FPL name and team — a warning is printed. Add missing players to `PLAYER_SS_CONFIG` to get Shots/G and SOT/G data for them.
+
+### Premier League Opta API (TOB/G)
+
+TOB/G is fetched from the official PL API using per-fixture filtering. Most players are matched automatically by name and team. `PLAYER_PL_CONFIG` holds numeric PL player IDs for cases where auto-matching is ambiguous (multiple players sharing a surname at the same club):
+
+```python
+PLAYER_PL_CONFIG = {
+    "Gabriel": 50234,   # Gabriel Magalhães, not Martinelli or Jesus
+    "Thiago":  124052,  # Igor Thiago, not Thiago Alcântara
+    "Virgil":  5140,    # Virgil van Dijk
+    "Xavi":    69274,   # Xavi Simons
+}
+```
+
+Add an entry here if a player's TOB/G shows 0 unexpectedly.
 
 ## Data sources
 

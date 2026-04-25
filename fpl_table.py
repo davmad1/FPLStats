@@ -7,8 +7,11 @@ then builds an HTML table with:
   - GW[next] fixture + difficulty rating (FPL / Premier League Opta API)
   - Shots per game over the last 5 gameweeks (Sofascore)
   - Shots on target per game over the last 5 gameweeks (Sofascore)
+  - Touches in opposition box per game over the last 5 gameweeks (PL Opta API)
   - Form (FPL — rolling last-5-GW average)
   - xGI per game over the last 5 gameweeks (FPL / Opta)
+  - Averages row for all listed players pinned at the top
+  - Sortable columns + position filter
 
 Run:
     python3 fpl_table.py            # writes fpl_gw<next>.html
@@ -19,6 +22,7 @@ No API keys required. All data is from public endpoints.
 
 import argparse
 import json
+import re
 import sys
 import time
 import urllib.request
@@ -98,7 +102,6 @@ def fetch_next_gw_fixtures(next_gw_id):
 
 def build_fixture_lookup(fixtures):
     """Return dict: team_id -> {opponent_short, home, fdr}."""
-    # We need team short names — caller must pass teams_by_id separately
     lookup = {}
     for f in fixtures:
         h, a = f["team_h"], f["team_a"]
@@ -138,6 +141,71 @@ def fetch_pl_season_id():
         if s.get("label") == PL_SEASON_LABEL:
             return int(s["id"])
     raise RuntimeError(f"PL season '{PL_SEASON_LABEL}' not found — update PL_SEASON_LABEL.")
+
+
+def fetch_pl_fixture_ids(pl_season_id, gw_start, gw_end):
+    """Return comma-joined fixture ID strings for the given GW range."""
+    data = get(
+        f"https://footballapi.pulselive.com/football/fixtures?compSeasons={pl_season_id}&comps=1&pageSize=380&sort=asc",
+        PL_HEADERS,
+    )
+    ids = [
+        str(int(f["id"]))
+        for f in data.get("content", [])
+        if gw_start <= f["gameweek"]["gameweek"] <= gw_end
+    ]
+    return ",".join(ids)
+
+
+def build_pl_name_id_map(pl_season_id):
+    """Return dict: display_name -> (pl_id, team_abbr) from ranked TOB + appearances lists."""
+    lookup = {}
+    for stat in ["touches_in_opp_box", "appearances"]:
+        try:
+            data = get(
+                f"https://footballapi.pulselive.com/football/stats/ranked/players/{stat}"
+                f"?comps=1&compSeasons={pl_season_id}&pageSize=200&page=0",
+                PL_HEADERS,
+            )
+            for p in data.get("stats", {}).get("content", []):
+                owner = p["owner"]
+                name  = owner["name"]["display"]
+                pl_id = int(owner["id"])
+                abbr  = owner.get("currentTeam", {}).get("club", {}).get("abbr", "")
+                lookup[name] = (pl_id, abbr)
+        except Exception as e:
+            print(f"  Warning: could not fetch PL ranked {stat}: {e}", file=sys.stderr)
+    return lookup
+
+
+def find_pl_player_id(fpl_name, team_short, pl_name_id_map):
+    """Return PL Opta player ID for the given FPL player, or None if not found."""
+    if fpl_name in PLAYER_PL_CONFIG:
+        return PLAYER_PL_CONFIG[fpl_name]
+
+    tokens = [t.lower() for t in re.split(r"[\s.\-]+", fpl_name) if len(t) > 1]
+    candidates = []
+    for pl_name, (pl_id, abbr) in pl_name_id_map.items():
+        pl_lower = pl_name.lower()
+        if any(tok in pl_lower for tok in tokens):
+            same_team = team_short.upper() in abbr.upper() or abbr.upper() in team_short.upper()
+            candidates.append((not same_team, pl_id, pl_name))
+
+    if not candidates:
+        return None
+    candidates.sort()
+    return candidates[0][1]
+
+
+def fetch_player_tob(pl_player_id, fixture_ids, pl_season_id):
+    """Return total touches_in_opp_box for player across given fixtures."""
+    data = get(
+        f"https://footballapi.pulselive.com/football/stats/player/{pl_player_id}"
+        f"?comps=1&compSeasons={pl_season_id}&fixtures={fixture_ids}",
+        PL_HEADERS,
+    )
+    stat = next((s for s in data.get("stats", []) if s.get("name") == "touches_in_opp_box"), None)
+    return int(stat["value"]) if stat and stat.get("value") else 0
 
 
 # ---------------------------------------------------------------------------
@@ -182,13 +250,11 @@ def fetch_ss_events_for_rounds(season_id, gw_start, gw_end):
 def fetch_player_shots_from_events(players, ss_events):
     """
     For each player in `players`, scan the relevant events and sum
-    totalShots and onTargetScoringAttempt across gw_start..gw_end.
+    totalShots, onTargetScoringAttempt, and touchesInOppBox across gw_start..gw_end.
 
     players: list of dicts with keys 'name', 'team' (short), 'ss_search' (substring to match in Sofascore name)
-    Returns dict: player_name -> {shots, sot, games}
+    Returns dict: player_name -> {shots, sot, tob, games}
     """
-    # Build a coarse team-keyword -> list of players mapping so we only
-    # fetch lineups for events that could contain one of our players.
     team_to_players = {}
     for p in players:
         tk = p["ss_team_kw"]
@@ -197,7 +263,6 @@ def fetch_player_shots_from_events(players, ss_events):
     results = {p["name"]: {"shots": 0, "sot": 0, "games": 0} for p in players}
 
     for event in ss_events:
-        # Which of our players' teams are in this event?
         relevant = []
         for tk, plist in team_to_players.items():
             if tk.lower() in event["home"].lower() or tk.lower() in event["away"].lower():
@@ -244,8 +309,47 @@ FDR_BG   = {1:"#00ff85", 2:"#01f9a7", 3:"#e7e7e7", 4:"#ff8060", 5:"#cc0000"}
 FDR_FG   = {1:"#333",    2:"#333",    3:"#333",    4:"#fff",    5:"#fff"}
 
 
+def _safe_float(val, default=0.0):
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _avg(players_data, key, digits=1):
+    vals = [_safe_float(p.get(key, 0)) for p in players_data]
+    return round(sum(vals) / len(vals), digits) if vals else 0.0
+
+
 def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
-    rows = ""
+    # Build averages across all listed players
+    avgs = {
+        "price":      _avg(players_data, "price", 1),
+        "shots_pg":   _avg(players_data, "shots_pg", 1),
+        "sot_pg":     _avg(players_data, "sot_pg", 1),
+        "tob_pg":     _avg(players_data, "tob_pg", 1),
+        "form":       _avg(players_data, "form", 1),
+        "xGI_pg":     _avg(players_data, "xGI_pg", 2),
+        "transfers_in": round(sum(p["transfers_in"] for p in players_data) / len(players_data)) if players_data else 0,
+    }
+
+    avg_row = f"""
+    <tr class="avg-row" data-pos="AVG">
+      <td class="l rank">avg</td>
+      <td class="l"><span class="player" style="color:#666">Top {len(players_data)} Avg</span></td>
+      <td class="price">£{avgs['price']:.1f}m</td>
+      <td class="green">+{avgs['transfers_in']:,}</td>
+      <td>—</td>
+      <td>—</td>
+      <td>—</td>
+      <td>{avgs['shots_pg']}</td>
+      <td>{avgs['sot_pg']}</td>
+      <td>{avgs['tob_pg']}</td>
+      <td><span class="form">{avgs['form']}</span></td>
+      <td>{avgs['xGI_pg']}</td>
+    </tr>"""
+
+    rows = avg_row
     for p in players_data:
         fdr    = p.get("fdr")
         fix    = p.get("fixture_str", "—")
@@ -259,14 +363,14 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
             '<span class="chip muted">BLANK</span>' if fix == "BLANK"
             else fix
         )
-        form_val = float(p.get("form", 0))
+        form_val = _safe_float(p.get("form", 0))
         form_cls = "hi" if form_val >= 8 else ("md" if form_val >= 5 else "lo")
         apps     = p["ss_games"]
         apps_str = f'{apps}{"⚠" if apps < 3 else ""}'
 
         pos_cls = p["pos"]
         rows += f"""
-    <tr>
+    <tr data-pos="{p['pos']}">
       <td class="l rank">{p['rank']}</td>
       <td class="l">
         <span class="player">{p['name']}</span><br>
@@ -279,6 +383,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <td>{apps_str}</td>
       <td>{p['shots_pg']}</td>
       <td>{p['sot_pg']}</td>
+      <td>{p['tob_pg']}</td>
       <td><span class="form {form_cls}">{p['form']}</span></td>
       <td>{p['xGI_pg']}</td>
     </tr>"""
@@ -296,13 +401,21 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   table {{ border-collapse: collapse; width: 100%; background: #fff;
            box-shadow: 0 1px 4px rgba(0,0,0,.1); border-radius: 8px; overflow: hidden; }}
   th   {{ background: #37003c; color: #fff; padding: 10px 12px;
-          text-align: center; font-size: 12px; white-space: nowrap; }}
+          text-align: center; font-size: 12px; white-space: nowrap;
+          cursor: pointer; user-select: none; position: relative; }}
   th.l {{ text-align: left; }}
+  th:hover {{ background: #55006a; }}
+  th.sort-asc  .sort-icon::after {{ content: " ▲"; font-size: 10px; }}
+  th.sort-desc .sort-icon::after {{ content: " ▼"; font-size: 10px; }}
+  th:not(.sort-asc):not(.sort-desc) .sort-icon::after {{ content: " ⇅"; font-size: 9px; opacity: 0.4; }}
   td   {{ padding: 9px 12px; border-bottom: 1px solid #f0f0f0;
           font-size: 13px; text-align: center; white-space: nowrap; }}
   td.l {{ text-align: left; }}
   tr:last-child td {{ border-bottom: none; }}
   tr:hover td {{ background: #fafafa; }}
+  tr.avg-row td {{ background: #f0eaf5; font-weight: 600; border-bottom: 2px solid #c9a8d4; }}
+  tr.avg-row:hover td {{ background: #e8dff0; }}
+  tr.hidden {{ display: none; }}
   .rank  {{ color: #999; font-size: 11px; }}
   .player {{ font-weight: 600; color: #37003c; }}
   .meta  {{ font-size: 11px; color: #666; }}
@@ -322,39 +435,123 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   .md {{ color: #cc8800; }}
   .lo {{ color: #cc0000; }}
   p.footer {{ color: #999; font-size: 11px; margin-top: 10px; }}
+  .filters {{ display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }}
+  .filter-label {{ font-size: 12px; color: #666; font-weight: 600; }}
+  .pill {{ display: inline-block; padding: 4px 12px; border-radius: 20px;
+           font-size: 12px; font-weight: 600; cursor: pointer; border: 2px solid transparent;
+           background: #e0e0e0; color: #555; transition: all 0.15s; }}
+  .pill:hover {{ background: #c9a8d4; color: #37003c; }}
+  .pill.active {{ background: #37003c; color: #fff; border-color: #37003c; }}
+  .search-box {{ padding: 5px 10px; border: 1px solid #ccc; border-radius: 20px;
+                 font-size: 12px; outline: none; width: 160px; }}
+  .search-box:focus {{ border-color: #37003c; }}
 </style>
 </head>
 <body>
 <h1>FPL GW{next_gw_id} — Most Transferred In</h1>
 <p class="sub">
   Stats cover GW{gw_start}–{gw_end} only ·
-  Shots &amp; SOT: Sofascore (actual per match) ·
+  Shots, SOT &amp; TOB: Sofascore (actual per match) ·
   xGI: FPL/Opta (actual) ·
   Form: FPL rolling last-5 average
 </p>
-<table>
+
+<div class="filters">
+  <span class="filter-label">Position:</span>
+  <span class="pill active" onclick="setFilter('ALL', this)">All</span>
+  <span class="pill" onclick="setFilter('GKP', this)">GKP</span>
+  <span class="pill" onclick="setFilter('DEF', this)">DEF</span>
+  <span class="pill" onclick="setFilter('MID', this)">MID</span>
+  <span class="pill" onclick="setFilter('FWD', this)">FWD</span>
+  <input class="search-box" id="search" type="text" placeholder="Search player…" oninput="applyFilters()">
+</div>
+
+<table id="main-table">
   <thead>
     <tr>
-      <th class="l">#</th>
-      <th class="l">Player</th>
-      <th>£</th>
-      <th>Transfers ▲</th>
-      <th>GW{next_gw_id} Fixture</th>
-      <th>FDR</th>
-      <th>Apps<br><span style="font-weight:400;font-size:10px">GW{gw_start}–{gw_end}</span></th>
-      <th>Shots/G</th>
-      <th>SOT/G</th>
-      <th>Form</th>
-      <th>xGI/G</th>
+      <th class="l" onclick="sortTable(0)"><span class="sort-icon">#</span></th>
+      <th class="l" onclick="sortTable(1)"><span class="sort-icon">Player</span></th>
+      <th onclick="sortTable(2)"><span class="sort-icon">£</span></th>
+      <th onclick="sortTable(3)"><span class="sort-icon">Transfers ▲</span></th>
+      <th onclick="sortTable(4)"><span class="sort-icon">GW{next_gw_id} Fixture</span></th>
+      <th onclick="sortTable(5)"><span class="sort-icon">FDR</span></th>
+      <th onclick="sortTable(6)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">GW{gw_start}–{gw_end}</span></span></th>
+      <th onclick="sortTable(7)"><span class="sort-icon">Shots/G</span></th>
+      <th onclick="sortTable(8)"><span class="sort-icon">SOT/G</span></th>
+      <th onclick="sortTable(9)"><span class="sort-icon">TOB/G</span></th>
+      <th onclick="sortTable(10)"><span class="sort-icon">Form</span></th>
+      <th onclick="sortTable(11)"><span class="sort-icon">xGI/G</span></th>
     </tr>
   </thead>
-  <tbody>{rows}
+  <tbody id="tbody">{rows}
   </tbody>
 </table>
 <p class="footer">
   Sources: FPL API · Sofascore · Premier League Opta API ·
+  TOB/G = Touches in Opposition Box per game (PL Opta API) ·
   ⚠ = fewer than 3 appearances in window, small sample
 </p>
+
+<script>
+  var currentSort = {{col: -1, asc: true}};
+  var activeFilter = 'ALL';
+
+  function sortTable(col) {{
+    var table = document.getElementById('main-table');
+    var headers = table.querySelectorAll('th');
+    var tbody = document.getElementById('tbody');
+    var rows = Array.from(tbody.querySelectorAll('tr:not(.avg-row)'));
+
+    var asc = (currentSort.col === col) ? !currentSort.asc : true;
+    currentSort = {{col: col, asc: asc}};
+
+    headers.forEach(function(th, i) {{
+      th.classList.remove('sort-asc', 'sort-desc');
+      if (i === col) th.classList.add(asc ? 'sort-asc' : 'sort-desc');
+    }});
+
+    rows.sort(function(a, b) {{
+      var av = getCellValue(a, col);
+      var bv = getCellValue(b, col);
+      var an = parseFloat(av.replace(/[^0-9.\-]/g, ''));
+      var bn = parseFloat(bv.replace(/[^0-9.\-]/g, ''));
+      var cmp = (!isNaN(an) && !isNaN(bn)) ? (an - bn) : av.localeCompare(bv);
+      return asc ? cmp : -cmp;
+    }});
+
+    var avgRow = tbody.querySelector('.avg-row');
+    rows.forEach(function(r) {{ tbody.appendChild(r); }});
+    if (avgRow) tbody.insertBefore(avgRow, tbody.firstChild);
+
+    applyFilters();
+  }}
+
+  function getCellValue(row, col) {{
+    var cell = row.cells[col];
+    return cell ? (cell.innerText || cell.textContent).trim() : '';
+  }}
+
+  function setFilter(pos, el) {{
+    activeFilter = pos;
+    document.querySelectorAll('.pill').forEach(function(p) {{ p.classList.remove('active'); }});
+    el.classList.add('active');
+    applyFilters();
+  }}
+
+  function applyFilters() {{
+    var query = document.getElementById('search').value.toLowerCase();
+    var tbody = document.getElementById('tbody');
+    var rows = tbody.querySelectorAll('tr');
+    rows.forEach(function(row) {{
+      if (row.classList.contains('avg-row')) return;
+      var pos = row.getAttribute('data-pos') || '';
+      var text = (row.innerText || row.textContent).toLowerCase();
+      var posMatch = (activeFilter === 'ALL' || pos === activeFilter);
+      var searchMatch = !query || text.includes(query);
+      row.classList.toggle('hidden', !(posMatch && searchMatch));
+    }});
+  }}
+</script>
 </body>
 </html>"""
 
@@ -363,10 +560,19 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
 
 
 # ---------------------------------------------------------------------------
-# Player config: Sofascore name/team keywords for matching
+# Player config: Sofascore name/team keywords + PL Opta ID overrides
 # ---------------------------------------------------------------------------
 # These map an FPL web_name to the search keywords needed to find the player
 # in Sofascore lineup data.  Add new entries here if players are missing.
+
+# PL Opta player IDs — only needed when name-based matching is ambiguous
+# (e.g. multiple players share a common surname at the same club).
+PLAYER_PL_CONFIG = {
+    "Gabriel":    50234,   # Gabriel Magalhães (ARS DEF), not Martinelli or Jesus
+    "Thiago":     124052,  # Igor Thiago (BRE FWD), not Thiago Alcântara
+    "Virgil":     5140,    # Virgil van Dijk (LIV DEF)
+    "Xavi":       69274,   # Xavi Simons (TOT MID)
+}
 
 PLAYER_SS_CONFIG = {
     # Keys are exact FPL web_name values.
@@ -387,6 +593,15 @@ PLAYER_SS_CONFIG = {
     "Mavropanos":   ("Mavropanos", "West Ham"),
     "Tarkowski":    ("Tarkowski",  "Everton"),
     "Pedro Porro":  ("Porro",      "Tottenham"),
+    "Haaland":       ("Haaland",        "Manchester City"),
+    "O'Reilly":      ("O'Reilly",       "Manchester City"),
+    "Okafor":        ("Okafor",         "Leeds"),
+    "Calvert-Lewin": ("Calvert-Lewin",  "Leeds"),
+    "Saliba":        ("Saliba",         "Arsenal"),
+    "Semenyo":       ("Semenyo",        "Manchester City"),
+    "Igor Jesus":    ("Igor Jesus",     "Nottingham"),
+    "Rice":          ("Rice",           "Arsenal"),
+    "Van Hecke":     ("van Hecke",      "Brighton"),
 }
 
 
@@ -441,6 +656,32 @@ def main():
         print(f"  [{i+1}/{len(players)}] {p['name']}: {games} games, xGI={xGI}")
         time.sleep(0.25)
 
+    print("Fetching PL Opta season ID…")
+    pl_season_id = fetch_pl_season_id()
+    print(f"  PL season ID: {pl_season_id}")
+
+    print(f"Fetching PL fixture IDs for GW{gw_start}–{gw_end}…")
+    pl_fixture_ids = fetch_pl_fixture_ids(pl_season_id, gw_start, gw_end)
+    print(f"  {len(pl_fixture_ids.split(','))} fixtures")
+
+    print("Building PL player ID lookup…")
+    pl_name_id_map = build_pl_name_id_map(pl_season_id)
+
+    print(f"Fetching touches in opposition box from PL Opta API…")
+    for i, p in enumerate(players):
+        pl_id = find_pl_player_id(p["name"], p["team"], pl_name_id_map)
+        if pl_id:
+            total_tob = fetch_player_tob(pl_id, pl_fixture_ids, pl_season_id)
+            games = p.get("fpl_games", 0)
+            p["tob_total"] = total_tob
+            p["tob_pg"]    = round(total_tob / games, 1) if games else 0.0
+            print(f"  [{i+1}/{len(players)}] {p['name']}: tob={total_tob} over {games}g = {p['tob_pg']}/g")
+        else:
+            p["tob_total"] = 0
+            p["tob_pg"]    = 0.0
+            print(f"  [{i+1}/{len(players)}] {p['name']}: ⚠ no PL ID found", file=sys.stderr)
+        time.sleep(0.3)
+
     print("Fetching Sofascore season ID…")
     ss_season_id = fetch_ss_season_id()
     print(f"  Sofascore season ID: {ss_season_id}")
@@ -474,24 +715,24 @@ def main():
     # Merge shot stats into player dicts
     for i, p in enumerate(players):
         ss = shot_stats.get(p["name"], {"shots": 0, "sot": 0, "games": 0})
-        p["ss_games"]  = ss["games"]
-        p["shots_pg"]  = round(ss["shots"] / ss["games"], 1) if ss["games"] else 0.0
-        p["sot_pg"]    = round(ss["sot"]   / ss["games"], 1) if ss["games"] else 0.0
-        p["rank"]      = i + 1
+        p["ss_games"] = ss["games"]
+        p["shots_pg"] = round(ss["shots"] / ss["games"], 1) if ss["games"] else 0.0
+        p["sot_pg"]   = round(ss["sot"]   / ss["games"], 1) if ss["games"] else 0.0
+        p["rank"]     = i + 1
 
     print(f"Rendering HTML → {output_file}…")
     render_html(players, next_gw, gw_start, gw_end, output_file)
 
     # Print summary table to stdout
     print()
-    print(f"{'#':<3} {'Player':<14} {'Apps':>4} {'Sh/G':>5} {'SOT/G':>6} {'Form':>6} {'xGI/G':>7}  Fixture (FDR)")
-    print("-" * 68)
+    print(f"{'#':<3} {'Player':<14} {'Apps':>4} {'Sh/G':>5} {'SOT/G':>6} {'TOB/G':>6} {'Form':>6} {'xGI/G':>7}  Fixture (FDR)")
+    print("-" * 78)
     for p in players:
         apps = f"{p['ss_games']}{'⚠' if p['ss_games'] < 3 else ''}"
         fix  = p.get("fixture_str", "—")
         fdr  = str(p.get("fdr")) if p.get("fdr") is not None else "—"
         print(f"{p['rank']:<3} {p['name']:<14} {apps:>4} {p['shots_pg']:>5} {p['sot_pg']:>6} "
-              f"{p['form']:>6} {p['xGI_pg']:>7}  {fix} ({fdr})")
+              f"{p['tob_pg']:>6} {p['form']:>6} {p['xGI_pg']:>7}  {fix} ({fdr})")
 
 
 if __name__ == "__main__":

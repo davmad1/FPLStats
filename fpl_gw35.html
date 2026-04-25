@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FPL GW35 Transfer Targets</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+         padding: 24px; background: #f5f5f5; }
+  h1   { color: #37003c; font-size: 22px; margin-bottom: 4px; }
+  p.sub { color: #666; font-size: 13px; margin-bottom: 16px; }
+  table { border-collapse: collapse; width: 100%; background: #fff;
+           box-shadow: 0 1px 4px rgba(0,0,0,.1); border-radius: 8px; overflow: hidden; }
+  th   { background: #37003c; color: #fff; padding: 10px 12px;
+          text-align: center; font-size: 12px; white-space: nowrap;
+          cursor: pointer; user-select: none; position: relative; }
+  th.l { text-align: left; }
+  th:hover { background: #55006a; }
+  th.sort-asc  .sort-icon::after { content: " ▲"; font-size: 10px; }
+  th.sort-desc .sort-icon::after { content: " ▼"; font-size: 10px; }
+  th:not(.sort-asc):not(.sort-desc) .sort-icon::after { content: " ⇅"; font-size: 9px; opacity: 0.4; }
+  td   { padding: 9px 12px; border-bottom: 1px solid #f0f0f0;
+          font-size: 13px; text-align: center; white-space: nowrap; }
+  td.l { text-align: left; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #fafafa; }
+  tr.avg-row td { background: #f0eaf5; font-weight: 600; border-bottom: 2px solid #c9a8d4; }
+  tr.avg-row:hover td { background: #e8dff0; }
+  tr.hidden { display: none; }
+  .rank  { color: #999; font-size: 11px; }
+  .player { font-weight: 600; color: #37003c; }
+  .meta  { font-size: 11px; color: #666; }
+  .pos   { display: inline-block; padding: 1px 5px; border-radius: 3px;
+            font-size: 10px; font-weight: 700; }
+  .FWD { background: #e8fce8; color: #1a7a1a; }
+  .MID { background: #e8f0ff; color: #1a3ab8; }
+  .DEF { background: #fff0e8; color: #b85a1a; }
+  .GKP { background: #fffbe8; color: #7a6000; }
+  .green  { font-weight: 600; color: #00a859; }
+  .price  { color: #666; font-size: 12px; }
+  .chip   { display: inline-block; padding: 3px 8px; border-radius: 4px;
+             font-weight: 700; font-size: 12px; }
+  .muted  { background: #ddd; color: #666; }
+  .form   { font-weight: 700; }
+  .hi { color: #008000; }
+  .md { color: #cc8800; }
+  .lo { color: #cc0000; }
+  p.footer { color: #999; font-size: 11px; margin-top: 10px; }
+  .filters { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .filter-label { font-size: 12px; color: #666; font-weight: 600; }
+  .pill { display: inline-block; padding: 4px 12px; border-radius: 20px;
+           font-size: 12px; font-weight: 600; cursor: pointer; border: 2px solid transparent;
+           background: #e0e0e0; color: #555; transition: all 0.15s; }
+  .pill:hover { background: #c9a8d4; color: #37003c; }
+  .pill.active { background: #37003c; color: #fff; border-color: #37003c; }
+  .search-box { padding: 5px 10px; border: 1px solid #ccc; border-radius: 20px;
+                 font-size: 12px; outline: none; width: 160px; }
+  .search-box:focus { border-color: #37003c; }
+</style>
+</head>
+<body>
+<h1>FPL GW35 — Most Transferred In</h1>
+<p class="sub">
+  Stats cover GW30–34 only ·
+  Shots, SOT &amp; TOB: Sofascore (actual per match) ·
+  xGI: FPL/Opta (actual) ·
+  Form: FPL rolling last-5 average
+</p>
+
+<div class="filters">
+  <span class="filter-label">Position:</span>
+  <span class="pill active" onclick="setFilter('ALL', this)">All</span>
+  <span class="pill" onclick="setFilter('GKP', this)">GKP</span>
+  <span class="pill" onclick="setFilter('DEF', this)">DEF</span>
+  <span class="pill" onclick="setFilter('MID', this)">MID</span>
+  <span class="pill" onclick="setFilter('FWD', this)">FWD</span>
+  <input class="search-box" id="search" type="text" placeholder="Search player…" oninput="applyFilters()">
+</div>
+
+<table id="main-table">
+  <thead>
+    <tr>
+      <th class="l" onclick="sortTable(0)"><span class="sort-icon">#</span></th>
+      <th class="l" onclick="sortTable(1)"><span class="sort-icon">Player</span></th>
+      <th onclick="sortTable(2)"><span class="sort-icon">£</span></th>
+      <th onclick="sortTable(3)"><span class="sort-icon">Transfers ▲</span></th>
+      <th onclick="sortTable(4)"><span class="sort-icon">GW35 Fixture</span></th>
+      <th onclick="sortTable(5)"><span class="sort-icon">FDR</span></th>
+      <th onclick="sortTable(6)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">GW30–34</span></span></th>
+      <th onclick="sortTable(7)"><span class="sort-icon">Shots/G</span></th>
+      <th onclick="sortTable(8)"><span class="sort-icon">SOT/G</span></th>
+      <th onclick="sortTable(9)"><span class="sort-icon">TOB/G</span></th>
+      <th onclick="sortTable(10)"><span class="sort-icon">Form</span></th>
+      <th onclick="sortTable(11)"><span class="sort-icon">xGI/G</span></th>
+    </tr>
+  </thead>
+  <tbody id="tbody">
+    <tr class="avg-row" data-pos="AVG">
+      <td class="l rank">avg</td>
+      <td class="l"><span class="player" style="color:#666">Top 15 Avg</span></td>
+      <td class="price">£7.2m</td>
+      <td class="green">+21,763</td>
+      <td>—</td>
+      <td>—</td>
+      <td>—</td>
+      <td>2.1</td>
+      <td>0.8</td>
+      <td>3.9</td>
+      <td><span class="form">6.0</span></td>
+      <td>0.41</td>
+    </tr>
+    <tr data-pos="MID">
+      <td class="l rank">1</td>
+      <td class="l">
+        <span class="player">Gibbs-White</span><br>
+        <span class="meta">NFO · <span class="pos MID">MID</span></span>
+      </td>
+      <td class="price">£7.6m</td>
+      <td class="green">+57,833</td>
+      <td>CHE (A)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>5</td>
+      <td>2.4</td>
+      <td>1.4</td>
+      <td>3.0</td>
+      <td><span class="form hi">11.7</span></td>
+      <td>0.4</td>
+    </tr>
+    <tr data-pos="MID">
+      <td class="l rank">2</td>
+      <td class="l">
+        <span class="player">Cherki</span><br>
+        <span class="meta">MCI · <span class="pos MID">MID</span></span>
+      </td>
+      <td class="price">£6.4m</td>
+      <td class="green">+42,686</td>
+      <td>EVE (A)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>4</td>
+      <td>3.8</td>
+      <td>1.2</td>
+      <td>8.0</td>
+      <td><span class="form md">7.7</span></td>
+      <td>0.65</td>
+    </tr>
+    <tr data-pos="FWD">
+      <td class="l rank">3</td>
+      <td class="l">
+        <span class="player">Haaland</span><br>
+        <span class="meta">MCI · <span class="pos FWD">FWD</span></span>
+      </td>
+      <td class="price">£14.5m</td>
+      <td class="green">+38,651</td>
+      <td>EVE (A)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>4</td>
+      <td>4.5</td>
+      <td>1.2</td>
+      <td>7.2</td>
+      <td><span class="form md">5.0</span></td>
+      <td>0.73</td>
+    </tr>
+    <tr data-pos="DEF">
+      <td class="l rank">4</td>
+      <td class="l">
+        <span class="player">O'Reilly</span><br>
+        <span class="meta">MCI · <span class="pos DEF">DEF</span></span>
+      </td>
+      <td class="price">£5.1m</td>
+      <td class="green">+35,750</td>
+      <td>EVE (A)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>4</td>
+      <td>2.2</td>
+      <td>1.2</td>
+      <td>4.8</td>
+      <td><span class="form hi">9.0</span></td>
+      <td>0.65</td>
+    </tr>
+    <tr data-pos="MID">
+      <td class="l rank">5</td>
+      <td class="l">
+        <span class="player">Okafor</span><br>
+        <span class="meta">LEE · <span class="pos MID">MID</span></span>
+      </td>
+      <td class="price">£5.5m</td>
+      <td class="green">+23,350</td>
+      <td>BUR (H)</td>
+      <td><span class="chip" style="background:#00ff85;color:#333">1</span></td>
+      <td>4</td>
+      <td>1.8</td>
+      <td>1.2</td>
+      <td>3.0</td>
+      <td><span class="form hi">10.3</span></td>
+      <td>0.23</td>
+    </tr>
+    <tr data-pos="FWD">
+      <td class="l rank">6</td>
+      <td class="l">
+        <span class="player">Watkins</span><br>
+        <span class="meta">AVL · <span class="pos FWD">FWD</span></span>
+      </td>
+      <td class="price">£8.8m</td>
+      <td class="green">+22,816</td>
+      <td>TOT (H)</td>
+      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
+      <td>5</td>
+      <td>2.6</td>
+      <td>1.0</td>
+      <td>4.2</td>
+      <td><span class="form md">6.7</span></td>
+      <td>0.52</td>
+    </tr>
+    <tr data-pos="MID">
+      <td class="l rank">7</td>
+      <td class="l">
+        <span class="player">Rogers</span><br>
+        <span class="meta">AVL · <span class="pos MID">MID</span></span>
+      </td>
+      <td class="price">£7.5m</td>
+      <td class="green">+16,120</td>
+      <td>TOT (H)</td>
+      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
+      <td>5</td>
+      <td>2.6</td>
+      <td>0.8</td>
+      <td>4.8</td>
+      <td><span class="form md">5.3</span></td>
+      <td>0.45</td>
+    </tr>
+    <tr data-pos="FWD">
+      <td class="l rank">8</td>
+      <td class="l">
+        <span class="player">Calvert-Lewin</span><br>
+        <span class="meta">LEE · <span class="pos FWD">FWD</span></span>
+      </td>
+      <td class="price">£5.7m</td>
+      <td class="green">+15,776</td>
+      <td>BUR (H)</td>
+      <td><span class="chip" style="background:#00ff85;color:#333">1</span></td>
+      <td>5</td>
+      <td>2.6</td>
+      <td>1.4</td>
+      <td>5.2</td>
+      <td><span class="form lo">3.3</span></td>
+      <td>0.7</td>
+    </tr>
+    <tr data-pos="DEF">
+      <td class="l rank">9</td>
+      <td class="l">
+        <span class="player">Gabriel</span><br>
+        <span class="meta">ARS · <span class="pos DEF">DEF</span></span>
+      </td>
+      <td class="price">£7.1m</td>
+      <td class="green">+12,235</td>
+      <td>FUL (H)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>5</td>
+      <td>0.8</td>
+      <td>0.0</td>
+      <td>1.8</td>
+      <td><span class="form lo">3.3</span></td>
+      <td>0.05</td>
+    </tr>
+    <tr data-pos="FWD">
+      <td class="l rank">10</td>
+      <td class="l">
+        <span class="player">Thiago</span><br>
+        <span class="meta">BRE · <span class="pos FWD">FWD</span></span>
+      </td>
+      <td class="price">£7.4m</td>
+      <td class="green">+11,489</td>
+      <td>WHU (H)</td>
+      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
+      <td>4</td>
+      <td>2.2</td>
+      <td>0.8</td>
+      <td>5.0</td>
+      <td><span class="form md">5.0</span></td>
+      <td>0.9</td>
+    </tr>
+    <tr data-pos="DEF">
+      <td class="l rank">11</td>
+      <td class="l">
+        <span class="player">Saliba</span><br>
+        <span class="meta">ARS · <span class="pos DEF">DEF</span></span>
+      </td>
+      <td class="price">£6.1m</td>
+      <td class="green">+10,302</td>
+      <td>FUL (H)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>5</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td>0.5</td>
+      <td><span class="form lo">3.3</span></td>
+      <td>0.03</td>
+    </tr>
+    <tr data-pos="MID">
+      <td class="l rank">12</td>
+      <td class="l">
+        <span class="player">Semenyo</span><br>
+        <span class="meta">MCI · <span class="pos MID">MID</span></span>
+      </td>
+      <td class="price">£8.2m</td>
+      <td class="green">+10,072</td>
+      <td>EVE (A)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>4</td>
+      <td>2.2</td>
+      <td>0.5</td>
+      <td>4.8</td>
+      <td><span class="form lo">2.3</span></td>
+      <td>0.27</td>
+    </tr>
+    <tr data-pos="FWD">
+      <td class="l rank">13</td>
+      <td class="l">
+        <span class="player">Igor Jesus</span><br>
+        <span class="meta">NFO · <span class="pos FWD">FWD</span></span>
+      </td>
+      <td class="price">£5.9m</td>
+      <td class="green">+9,976</td>
+      <td>CHE (A)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>5</td>
+      <td>1.6</td>
+      <td>0.8</td>
+      <td>2.6</td>
+      <td><span class="form md">7.7</span></td>
+      <td>0.21</td>
+    </tr>
+    <tr data-pos="MID">
+      <td class="l rank">14</td>
+      <td class="l">
+        <span class="player">Rice</span><br>
+        <span class="meta">ARS · <span class="pos MID">MID</span></span>
+      </td>
+      <td class="price">£7.2m</td>
+      <td class="green">+9,907</td>
+      <td>FUL (H)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>5</td>
+      <td>1.2</td>
+      <td>0.2</td>
+      <td>2.0</td>
+      <td><span class="form lo">3.0</span></td>
+      <td>0.18</td>
+    </tr>
+    <tr data-pos="DEF">
+      <td class="l rank">15</td>
+      <td class="l">
+        <span class="player">Van Hecke</span><br>
+        <span class="meta">BHA · <span class="pos DEF">DEF</span></span>
+      </td>
+      <td class="price">£4.6m</td>
+      <td class="green">+9,480</td>
+      <td>NEW (A)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>5</td>
+      <td>1.0</td>
+      <td>0.4</td>
+      <td>1.8</td>
+      <td><span class="form md">5.7</span></td>
+      <td>0.11</td>
+    </tr>
+  </tbody>
+</table>
+<p class="footer">
+  Sources: FPL API · Sofascore · Premier League Opta API ·
+  TOB/G = Touches in Opposition Box per game (PL Opta API) ·
+  ⚠ = fewer than 3 appearances in window, small sample
+</p>
+
+<script>
+  var currentSort = {col: -1, asc: true};
+  var activeFilter = 'ALL';
+
+  function sortTable(col) {
+    var table = document.getElementById('main-table');
+    var headers = table.querySelectorAll('th');
+    var tbody = document.getElementById('tbody');
+    var rows = Array.from(tbody.querySelectorAll('tr:not(.avg-row)'));
+
+    var asc = (currentSort.col === col) ? !currentSort.asc : true;
+    currentSort = {col: col, asc: asc};
+
+    headers.forEach(function(th, i) {
+      th.classList.remove('sort-asc', 'sort-desc');
+      if (i === col) th.classList.add(asc ? 'sort-asc' : 'sort-desc');
+    });
+
+    rows.sort(function(a, b) {
+      var av = getCellValue(a, col);
+      var bv = getCellValue(b, col);
+      var an = parseFloat(av.replace(/[^0-9.\-]/g, ''));
+      var bn = parseFloat(bv.replace(/[^0-9.\-]/g, ''));
+      var cmp = (!isNaN(an) && !isNaN(bn)) ? (an - bn) : av.localeCompare(bv);
+      return asc ? cmp : -cmp;
+    });
+
+    var avgRow = tbody.querySelector('.avg-row');
+    rows.forEach(function(r) { tbody.appendChild(r); });
+    if (avgRow) tbody.insertBefore(avgRow, tbody.firstChild);
+
+    applyFilters();
+  }
+
+  function getCellValue(row, col) {
+    var cell = row.cells[col];
+    return cell ? (cell.innerText || cell.textContent).trim() : '';
+  }
+
+  function setFilter(pos, el) {
+    activeFilter = pos;
+    document.querySelectorAll('.pill').forEach(function(p) { p.classList.remove('active'); });
+    el.classList.add('active');
+    applyFilters();
+  }
+
+  function applyFilters() {
+    var query = document.getElementById('search').value.toLowerCase();
+    var tbody = document.getElementById('tbody');
+    var rows = tbody.querySelectorAll('tr');
+    rows.forEach(function(row) {
+      if (row.classList.contains('avg-row')) return;
+      var pos = row.getAttribute('data-pos') || '';
+      var text = (row.innerText || row.textContent).toLowerCase();
+      var posMatch = (activeFilter === 'ALL' || pos === activeFilter);
+      var searchMatch = !query || text.includes(query);
+      row.classList.toggle('hidden', !(posMatch && searchMatch));
+    });
+  }
+</script>
+</body>
+</html>
