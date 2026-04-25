@@ -15,6 +15,7 @@ Generates an interactive HTML table of the top transferred-in players each gamew
 | TOB/G | Premier League Opta API | Touches in opposition box per game, last 5 GWs |
 | Form | FPL API | FPL rolling last-5-GW average |
 | xGI/G | FPL / Opta | Expected goal involvements per game, last 5 GWs |
+| xP* | FPLReview | Projected points for the next gameweek (pts90 × expected mins / 90) |
 
 The table also shows a pinned **averages row** across all listed players, and all columns are **sortable** (click any header). A **position filter** (GKP / DEF / MID / FWD) and **player search** are available above the table.
 
@@ -88,3 +89,4 @@ Add an entry here if a player's TOB/G shows 0 unexpectedly.
 - **FPL API** — `https://fantasy.premierleague.com/api/` (unofficial, no auth required)
 - **Premier League Opta API** — `https://footballapi.pulselive.com/football/` (no auth required)
 - **Sofascore** — `https://api.sofascore.com/api/v1/` (no auth required)
+- **FPLReview** — `https://fplreview.com/free-planner/` (no auth required; projections are server-rendered into the page HTML)

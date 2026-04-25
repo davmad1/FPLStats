@@ -39,6 +39,10 @@ SS_HEADERS  = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
     "Accept": "application/json",
 }
+WEB_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+}
 
 
 def get(url, headers, retries=3, delay=0.3):
@@ -302,6 +306,47 @@ def fetch_player_shots_from_events(players, ss_events):
 
 
 # ---------------------------------------------------------------------------
+# FPLReview projections
+# ---------------------------------------------------------------------------
+
+def fetch_fplreview_projections(next_gw):
+    """Return dict: fpl_element_id (int) -> projected xP for next_gw.
+
+    FPLReview embeds the full projections JSON server-side into the free
+    planner page (id="projections" element).  xP = pts90 * dmins / 90.
+    """
+    print("  Fetching FPLReview free planner (~9 MB, may take a moment)…")
+    try:
+        req = urllib.request.Request("https://fplreview.com/free-planner/", headers=WEB_HEADERS)
+        with urllib.request.urlopen(req, timeout=60) as r:
+            html = r.read().decode("utf-8", errors="ignore")
+    except Exception as e:
+        print(f"  ⚠ Could not fetch FPLReview page: {e}", file=sys.stderr)
+        return {}
+
+    start = html.find('id="projections"')
+    if start == -1:
+        print("  ⚠ projections element not found in FPLReview page", file=sys.stderr)
+        return {}
+    content_start = html.index(">", start) + 1
+    content_end   = html.index("</",  content_start)
+    try:
+        proj = json.loads(html[content_start:content_end].strip())
+    except json.JSONDecodeError as e:
+        print(f"  ⚠ Could not parse FPLReview projections JSON: {e}", file=sys.stderr)
+        return {}
+
+    gw_key = str(next_gw)
+    result = {}
+    for el_id_str, player in proj.items():
+        gw_data = player.get(gw_key, {})
+        pts90 = float(gw_data.get("pts90") or 0)
+        dmins = float(gw_data.get("dmins") or 0)
+        result[int(el_id_str)] = round(pts90 * dmins / 90, 1) if pts90 and dmins else 0.0
+    return result
+
+
+# ---------------------------------------------------------------------------
 # HTML output
 # ---------------------------------------------------------------------------
 
@@ -331,6 +376,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
         "form":       _avg(players_data, "form", 1),
         "xGI_pg":     _avg(players_data, "xGI_pg", 2),
         "transfers_in": round(sum(p["transfers_in"] for p in players_data) / len(players_data)) if players_data else 0,
+        "fplr_xp":    _avg(players_data, "fplr_xp", 1),
     }
 
     avg_row = f"""
@@ -347,6 +393,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <td>{avgs['tob_pg']}</td>
       <td><span class="form">{avgs['form']}</span></td>
       <td>{avgs['xGI_pg']}</td>
+      <td>{avgs['fplr_xp']}</td>
     </tr>"""
 
     rows = avg_row
@@ -386,6 +433,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <td>{p['tob_pg']}</td>
       <td><span class="form {form_cls}">{p['form']}</span></td>
       <td>{p['xGI_pg']}</td>
+      <td>{p['fplr_xp']}</td>
     </tr>"""
 
     html = f"""<!DOCTYPE html>
@@ -481,6 +529,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <th onclick="sortTable(9)"><span class="sort-icon">TOB/G</span></th>
       <th onclick="sortTable(10)"><span class="sort-icon">Form</span></th>
       <th onclick="sortTable(11)"><span class="sort-icon">xGI/G</span></th>
+      <th onclick="sortTable(12)"><span class="sort-icon">xP*</span></th>
     </tr>
   </thead>
   <tbody id="tbody">{rows}
@@ -489,6 +538,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
 <p class="footer">
   Sources: FPL API · Sofascore · Premier League Opta API ·
   TOB/G = Touches in Opposition Box per game (PL Opta API) ·
+  xP* = FPLReview projected points for GW{next_gw_id} ·
   ⚠ = fewer than 3 appearances in window, small sample
 </p>
 
@@ -631,6 +681,13 @@ def main():
     print(f"Fetching top {args.top} transferred-in players…")
     players = top_transferred_in(elements, teams_by_id, args.top)
 
+    print(f"Fetching FPLReview projected points for GW{next_gw}…")
+    fplr_proj = fetch_fplreview_projections(next_gw)
+    for p in players:
+        p["fplr_xp"] = fplr_proj.get(p["id"], 0.0)
+    if fplr_proj:
+        print(f"  Loaded projections for {len(fplr_proj)} players")
+
     print(f"Fetching GW{next_gw} fixtures…")
     fixtures    = fetch_next_gw_fixtures(next_gw)
     fix_lookup  = build_fixture_lookup(fixtures)  # team_id -> {opponent_id, home, fdr}
@@ -725,14 +782,14 @@ def main():
 
     # Print summary table to stdout
     print()
-    print(f"{'#':<3} {'Player':<14} {'Apps':>4} {'Sh/G':>5} {'SOT/G':>6} {'TOB/G':>6} {'Form':>6} {'xGI/G':>7}  Fixture (FDR)")
-    print("-" * 78)
+    print(f"{'#':<3} {'Player':<14} {'Apps':>4} {'Sh/G':>5} {'SOT/G':>6} {'TOB/G':>6} {'Form':>6} {'xGI/G':>7} {'xP*':>5}  Fixture (FDR)")
+    print("-" * 86)
     for p in players:
         apps = f"{p['ss_games']}{'⚠' if p['ss_games'] < 3 else ''}"
         fix  = p.get("fixture_str", "—")
         fdr  = str(p.get("fdr")) if p.get("fdr") is not None else "—"
         print(f"{p['rank']:<3} {p['name']:<14} {apps:>4} {p['shots_pg']:>5} {p['sot_pg']:>6} "
-              f"{p['tob_pg']:>6} {p['form']:>6} {p['xGI_pg']:>7}  {fix} ({fdr})")
+              f"{p['tob_pg']:>6} {p['form']:>6} {p['xGI_pg']:>7} {p['fplr_xp']:>5}  {fix} ({fdr})")
 
 
 if __name__ == "__main__":
