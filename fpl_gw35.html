@@ -55,6 +55,12 @@
   .search-box { padding: 5px 10px; border: 1px solid #ccc; border-radius: 20px;
                  font-size: 12px; outline: none; width: 160px; }
   .search-box:focus { border-color: #37003c; }
+  .bullets { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 3px; }
+  .bul  { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 3px; white-space: nowrap; }
+  .bul-dgw  { background: #dbeafe; color: #1e40af; }
+  .bul-warn { background: #fef3c7; color: #92400e; }
+  .bul-good { background: #dcfce7; color: #166534; }
+  .bul-info { background: #f3f4f6; color: #374151; }
 </style>
 </head>
 <body>
@@ -98,26 +104,27 @@
     <tr class="avg-row" data-pos="AVG">
       <td class="l rank">avg</td>
       <td class="l"><span class="player" style="color:#666">Top 15 Avg</span></td>
-      <td class="price">£7.2m</td>
-      <td class="green">+21,763</td>
+      <td class="price">£7.3m</td>
+      <td class="green">+29,924</td>
       <td>—</td>
       <td>—</td>
       <td>—</td>
       <td>2.1</td>
       <td>0.8</td>
       <td>3.9</td>
-      <td><span class="form">6.0</span></td>
+      <td><span class="form">6.3</span></td>
       <td>0.41</td>
-      <td>3.0</td>
+      <td>3.1</td>
     </tr>
     <tr data-pos="MID">
       <td class="l rank">1</td>
       <td class="l">
         <span class="player">Gibbs-White</span><br>
         <span class="meta">NFO · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">5g 1a in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
       </td>
       <td class="price">£7.6m</td>
-      <td class="green">+57,833</td>
+      <td class="green">+75,734</td>
       <td>CHE (A)</td>
       <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
       <td>5</td>
@@ -126,16 +133,17 @@
       <td>3.0</td>
       <td><span class="form hi">11.7</span></td>
       <td>0.4</td>
-      <td>2.7</td>
+      <td>2.5</td>
     </tr>
     <tr data-pos="MID">
       <td class="l rank">2</td>
       <td class="l">
         <span class="player">Cherki</span><br>
         <span class="meta">MCI · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">1g 2a in last 4</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
       </td>
       <td class="price">£6.4m</td>
-      <td class="green">+42,686</td>
+      <td class="green">+59,207</td>
       <td>EVE (A)</td>
       <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
       <td>4</td>
@@ -144,16 +152,17 @@
       <td>8.0</td>
       <td><span class="form md">7.7</span></td>
       <td>0.65</td>
-      <td>3.1</td>
+      <td>3.2</td>
     </tr>
     <tr data-pos="FWD">
       <td class="l rank">3</td>
       <td class="l">
         <span class="player">Haaland</span><br>
         <span class="meta">MCI · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">2 goals in last 4</span></div>
       </td>
       <td class="price">£14.5m</td>
-      <td class="green">+38,651</td>
+      <td class="green">+53,684</td>
       <td>EVE (A)</td>
       <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
       <td>4</td>
@@ -162,16 +171,17 @@
       <td>7.2</td>
       <td><span class="form md">5.0</span></td>
       <td>0.73</td>
-      <td>4.9</td>
+      <td>5.0</td>
     </tr>
     <tr data-pos="DEF">
       <td class="l rank">4</td>
       <td class="l">
         <span class="player">O'Reilly</span><br>
         <span class="meta">MCI · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1g 1a in last 4</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
       </td>
       <td class="price">£5.1m</td>
-      <td class="green">+35,750</td>
+      <td class="green">+47,126</td>
       <td>EVE (A)</td>
       <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
       <td>4</td>
@@ -187,9 +197,10 @@
       <td class="l">
         <span class="player">Okafor</span><br>
         <span class="meta">LEE · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">3g 1a in last 4</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
       </td>
       <td class="price">£5.5m</td>
-      <td class="green">+23,350</td>
+      <td class="green">+33,580</td>
       <td>BUR (H)</td>
       <td><span class="chip" style="background:#00ff85;color:#333">1</span></td>
       <td>4</td>
@@ -198,16 +209,17 @@
       <td>3.0</td>
       <td><span class="form hi">10.3</span></td>
       <td>0.23</td>
-      <td>2.9</td>
+      <td>2.8</td>
     </tr>
     <tr data-pos="FWD">
       <td class="l rank">6</td>
       <td class="l">
         <span class="player">Watkins</span><br>
         <span class="meta">AVL · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">3g 1a in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
       </td>
       <td class="price">£8.8m</td>
-      <td class="green">+22,816</td>
+      <td class="green">+27,812</td>
       <td>TOT (H)</td>
       <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
       <td>5</td>
@@ -216,16 +228,36 @@
       <td>4.2</td>
       <td><span class="form md">6.7</span></td>
       <td>0.52</td>
-      <td>4.2</td>
+      <td>4.1</td>
+    </tr>
+    <tr data-pos="FWD">
+      <td class="l rank">7</td>
+      <td class="l">
+        <span class="player">Calvert-Lewin</span><br>
+        <span class="meta">LEE · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">1 goal in last 5</span></div>
+      </td>
+      <td class="price">£5.7m</td>
+      <td class="green">+22,302</td>
+      <td>BUR (H)</td>
+      <td><span class="chip" style="background:#00ff85;color:#333">1</span></td>
+      <td>5</td>
+      <td>2.6</td>
+      <td>1.4</td>
+      <td>5.2</td>
+      <td><span class="form lo">3.3</span></td>
+      <td>0.7</td>
+      <td>5.0</td>
     </tr>
     <tr data-pos="MID">
-      <td class="l rank">7</td>
+      <td class="l rank">8</td>
       <td class="l">
         <span class="player">Rogers</span><br>
         <span class="meta">AVL · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">1g 2a in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
       </td>
       <td class="price">£7.5m</td>
-      <td class="green">+16,120</td>
+      <td class="green">+20,575</td>
       <td>TOT (H)</td>
       <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
       <td>5</td>
@@ -236,68 +268,53 @@
       <td>0.45</td>
       <td>3.9</td>
     </tr>
-    <tr data-pos="FWD">
-      <td class="l rank">8</td>
-      <td class="l">
-        <span class="player">Calvert-Lewin</span><br>
-        <span class="meta">LEE · <span class="pos FWD">FWD</span></span>
-      </td>
-      <td class="price">£5.7m</td>
-      <td class="green">+15,776</td>
-      <td>BUR (H)</td>
-      <td><span class="chip" style="background:#00ff85;color:#333">1</span></td>
-      <td>5</td>
-      <td>2.6</td>
-      <td>1.4</td>
-      <td>5.2</td>
-      <td><span class="form lo">3.3</span></td>
-      <td>0.7</td>
-      <td>4.6</td>
-    </tr>
     <tr data-pos="DEF">
       <td class="l rank">9</td>
       <td class="l">
         <span class="player">Gabriel</span><br>
         <span class="meta">ARS · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 assist in last 4</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
       </td>
       <td class="price">£7.1m</td>
-      <td class="green">+12,235</td>
+      <td class="green">+18,631</td>
       <td>FUL (H)</td>
       <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
       <td>5</td>
       <td>0.8</td>
       <td>0.0</td>
       <td>2.0</td>
-      <td><span class="form lo">3.3</span></td>
-      <td>0.05</td>
-      <td>2.0</td>
+      <td><span class="form lo">4.0</span></td>
+      <td>0.06</td>
+      <td>1.9</td>
     </tr>
     <tr data-pos="FWD">
       <td class="l rank">10</td>
       <td class="l">
-        <span class="player">Thiago</span><br>
-        <span class="meta">BRE · <span class="pos FWD">FWD</span></span>
+        <span class="player">Bowen</span><br>
+        <span class="meta">WHU · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">6 assists in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
       </td>
-      <td class="price">£7.4m</td>
-      <td class="green">+11,489</td>
-      <td>WHU (H)</td>
-      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
-      <td>4</td>
-      <td>2.2</td>
-      <td>0.8</td>
-      <td>5.0</td>
-      <td><span class="form md">5.0</span></td>
-      <td>0.9</td>
-      <td>4.6</td>
+      <td class="price">£7.8m</td>
+      <td class="green">+17,544</td>
+      <td>BRE (A)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>5</td>
+      <td>1.6</td>
+      <td>0.2</td>
+      <td>3.6</td>
+      <td><span class="form hi">8.7</span></td>
+      <td>0.34</td>
+      <td>3.5</td>
     </tr>
     <tr data-pos="DEF">
       <td class="l rank">11</td>
       <td class="l">
         <span class="player">Saliba</span><br>
         <span class="meta">ARS · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">2 clean sheets in last 4</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
       </td>
       <td class="price">£6.1m</td>
-      <td class="green">+10,302</td>
+      <td class="green">+15,372</td>
       <td>FUL (H)</td>
       <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
       <td>5</td>
@@ -308,14 +325,53 @@
       <td>0.03</td>
       <td>1.4</td>
     </tr>
-    <tr data-pos="MID">
+    <tr data-pos="GKP">
       <td class="l rank">12</td>
+      <td class="l">
+        <span class="player">Raya</span><br>
+        <span class="meta">ARS · <span class="pos GKP">GKP</span></span>
+        <div class="bullets"><span class="bul bul-good">2 clean sheets in last 4</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£6.0m</td>
+      <td class="green">+14,999</td>
+      <td>FUL (H)</td>
+      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td>5</td>
+      <td>0.6</td>
+      <td>0.2</td>
+      <td>0.0</td>
+      <td><span class="form lo">4.0</span></td>
+      <td>0.0</td>
+      <td>1.5</td>
+    </tr>
+    <tr data-pos="FWD">
+      <td class="l rank">13</td>
+      <td class="l">
+        <span class="player">Thiago</span><br>
+        <span class="meta">BRE · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">3 goals in last 4</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£7.4m</td>
+      <td class="green">+14,972</td>
+      <td>WHU (H)</td>
+      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
+      <td>4</td>
+      <td>2.2</td>
+      <td>0.8</td>
+      <td>5.0</td>
+      <td><span class="form md">5.0</span></td>
+      <td>0.9</td>
+      <td>4.6</td>
+    </tr>
+    <tr data-pos="MID">
+      <td class="l rank">14</td>
       <td class="l">
         <span class="player">Semenyo</span><br>
         <span class="meta">MCI · <span class="pos MID">MID</span></span>
+        
       </td>
       <td class="price">£8.2m</td>
-      <td class="green">+10,072</td>
+      <td class="green">+14,311</td>
       <td>EVE (A)</td>
       <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
       <td>4</td>
@@ -324,16 +380,17 @@
       <td>4.8</td>
       <td><span class="form lo">2.3</span></td>
       <td>0.27</td>
-      <td>3.3</td>
+      <td>3.2</td>
     </tr>
     <tr data-pos="FWD">
-      <td class="l rank">13</td>
+      <td class="l rank">15</td>
       <td class="l">
         <span class="player">Igor Jesus</span><br>
         <span class="meta">NFO · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">3g 2a in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
       </td>
       <td class="price">£5.9m</td>
-      <td class="green">+9,976</td>
+      <td class="green">+13,008</td>
       <td>CHE (A)</td>
       <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
       <td>5</td>
@@ -341,44 +398,8 @@
       <td>0.8</td>
       <td>2.6</td>
       <td><span class="form md">7.7</span></td>
-      <td>0.21</td>
-      <td>1.9</td>
-    </tr>
-    <tr data-pos="MID">
-      <td class="l rank">14</td>
-      <td class="l">
-        <span class="player">Rice</span><br>
-        <span class="meta">ARS · <span class="pos MID">MID</span></span>
-      </td>
-      <td class="price">£7.2m</td>
-      <td class="green">+9,907</td>
-      <td>FUL (H)</td>
-      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
-      <td>5</td>
-      <td>1.2</td>
       <td>0.2</td>
-      <td>2.0</td>
-      <td><span class="form lo">3.0</span></td>
-      <td>0.18</td>
-      <td>3.2</td>
-    </tr>
-    <tr data-pos="DEF">
-      <td class="l rank">15</td>
-      <td class="l">
-        <span class="player">Van Hecke</span><br>
-        <span class="meta">BHA · <span class="pos DEF">DEF</span></span>
-      </td>
-      <td class="price">£4.6m</td>
-      <td class="green">+9,480</td>
-      <td>NEW (A)</td>
-      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
-      <td>5</td>
-      <td>1.0</td>
-      <td>0.4</td>
-      <td>1.8</td>
-      <td><span class="form md">5.7</span></td>
-      <td>0.11</td>
-      <td>0.9</td>
+      <td>1.7</td>
     </tr>
   </tbody>
 </table>

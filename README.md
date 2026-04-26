@@ -17,6 +17,12 @@ Generates an interactive HTML table of the top transferred-in players each gamew
 | xGI/G | FPL / Opta | Expected goal involvements per game, last 5 GWs |
 | xP* | FPLReview | Projected points for the next gameweek (pts90 × expected mins / 90) |
 
+Each player also shows up to **3 insight pills** beneath their name — auto-generated from live data:
+- 🔵 **DGW** — double gameweek detected (team has 2 fixtures)
+- 🟡 **Injury/doubt** — FPL news field or sub-100% chance of playing
+- 🟢 **Goals / assists / clean sheets / hauls** — from the stats window
+- ⬜ **Price rising** — cost increased this GW
+
 The table also shows a pinned **averages row** across all listed players, and all columns are **sortable** (click any header). A **position filter** (GKP / DEF / MID / FWD) and **player search** are available above the table.
 
 ## Usage

@@ -82,15 +82,18 @@ def top_transferred_in(elements, teams_by_id, n):
     results = []
     for el in sorted_els[:n]:
         results.append({
-            "id":           el["id"],
-            "name":         el["web_name"],
-            "team_id":      el["team"],
-            "team":         teams_by_id[el["team"]]["short_name"],
-            "pos":          pos_map.get(el["element_type"], "?"),
-            "price":        el["now_cost"] / 10,
-            "transfers_in": el.get("transfers_in_event", 0),
-            "form":         el.get("form", "0.0"),
-            "xGI_season":   float(el.get("expected_goal_involvements", 0)),
+            "id":                          el["id"],
+            "name":                        el["web_name"],
+            "team_id":                     el["team"],
+            "team":                        teams_by_id[el["team"]]["short_name"],
+            "pos":                         pos_map.get(el["element_type"], "?"),
+            "price":                       el["now_cost"] / 10,
+            "transfers_in":                el.get("transfers_in_event", 0),
+            "form":                        el.get("form", "0.0"),
+            "xGI_season":                  float(el.get("expected_goal_involvements", 0)),
+            "news":                        el.get("news", ""),
+            "cost_change_event":           el.get("cost_change_event", 0),
+            "chance_of_playing_next_round":el.get("chance_of_playing_next_round"),
         })
     return results
 
@@ -105,17 +108,21 @@ def fetch_next_gw_fixtures(next_gw_id):
 
 
 def build_fixture_lookup(fixtures):
-    """Return dict: team_id -> {opponent_short, home, fdr}."""
+    """Return dict: team_id -> list of {opponent_id, home, fdr}.
+    A list allows multiple entries per team for double gameweeks.
+    """
     lookup = {}
     for f in fixtures:
         h, a = f["team_h"], f["team_a"]
-        lookup[h] = {"opponent_id": a, "home": True,  "fdr": f["team_h_difficulty"]}
-        lookup[a] = {"opponent_id": h, "home": False, "fdr": f["team_a_difficulty"]}
+        lookup.setdefault(h, []).append({"opponent_id": a, "home": True,  "fdr": f["team_h_difficulty"]})
+        lookup.setdefault(a, []).append({"opponent_id": h, "home": False, "fdr": f["team_a_difficulty"]})
     return lookup
 
 
-def fetch_element_xgi_gw_range(element_id, gw_start, gw_end):
-    """Return (xGI_total, games_count) for rounds in [gw_start, gw_end]."""
+def fetch_element_summary(element_id, gw_start, gw_end):
+    """Return (xGI_total, games_count, history) for rounds in [gw_start, gw_end].
+    history is the list of raw FPL GW dicts (goals, assists, CS, pts, etc.).
+    """
     data = get(
         f"https://fantasy.premierleague.com/api/element-summary/{element_id}/",
         FPL_HEADERS,
@@ -126,7 +133,7 @@ def fetch_element_xgi_gw_range(element_id, gw_start, gw_end):
     ]
     xGI   = sum(float(h["expected_goal_involvements"]) for h in history)
     games = len(history)
-    return round(xGI, 2), games
+    return round(xGI, 2), games, history
 
 
 # ---------------------------------------------------------------------------
@@ -306,6 +313,68 @@ def fetch_player_shots_from_events(players, ss_events):
 
 
 # ---------------------------------------------------------------------------
+# Player insight bullets
+# ---------------------------------------------------------------------------
+
+def generate_bullets(p, teams_by_id, next_gw):
+    """Return up to 3 (css_class, text) tuples summarising why this player is popular.
+
+    Classes: bul-dgw (blue), bul-warn (amber), bul-good (green), bul-info (grey).
+    """
+    bullets = []
+
+    # 1. Double gameweek
+    fixes = p.get("all_fixtures", [])
+    if len(fixes) >= 2:
+        parts = []
+        for f in fixes:
+            opp   = teams_by_id[f["opponent_id"]]["short_name"]
+            venue = "H" if f["home"] else "A"
+            parts.append(f"{opp}({venue})")
+        bullets.append(("bul-dgw", f"DGW{next_gw}: {' & '.join(parts)}"))
+
+    # 2. Injury / availability news from FPL
+    news   = (p.get("news") or "").strip()
+    chance = p.get("chance_of_playing_next_round")
+    if news:
+        short = news[:48] + ("…" if len(news) > 48 else "")
+        bullets.append(("bul-warn", short))
+    elif chance is not None and chance < 100:
+        bullets.append(("bul-warn", f"{chance}% chance to play"))
+
+    # 3. Goals / assists in stats window
+    history = p.get("element_history", [])
+    n       = len(history)
+    goals   = sum(h.get("goals_scored",  0) for h in history)
+    assists = sum(h.get("assists",        0) for h in history)
+    cs      = sum(h.get("clean_sheets",   0) for h in history)
+    hauls   = sum(1 for h in history if h.get("total_points", 0) >= 9)
+
+    if goals and assists:
+        bullets.append(("bul-good", f"{goals}g {assists}a in last {n}"))
+    elif goals:
+        bullets.append(("bul-good", f"{goals} goal{'s' if goals > 1 else ''} in last {n}"))
+    elif assists:
+        bullets.append(("bul-good", f"{assists} assist{'s' if assists > 1 else ''} in last {n}"))
+    elif p["pos"] in ("DEF", "GKP") and cs >= 2:
+        bullets.append(("bul-good", f"{cs} clean sheets in last {n}"))
+    elif hauls:
+        bullets.append(("bul-good", f"{hauls}× 9+ pt haul in window"))
+
+    # 4. Big hauls as a second good bullet if there's room and goals/assists already shown
+    good_count = sum(1 for cls, _ in bullets if cls == "bul-good")
+    if hauls and good_count == 1 and len(bullets) < 3:
+        bullets.append(("bul-good", f"{hauls}× 9+ pt haul in window"))
+
+    # 5. Price rising this GW
+    cost_change = p.get("cost_change_event", 0)
+    if cost_change > 0 and len(bullets) < 3:
+        bullets.append(("bul-info", f"↑ £{cost_change / 10:.1f}m this GW"))
+
+    return bullets[:3]
+
+
+# ---------------------------------------------------------------------------
 # FPLReview projections
 # ---------------------------------------------------------------------------
 
@@ -416,12 +485,19 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
         apps_str = f'{apps}{"⚠" if apps < 3 else ""}'
 
         pos_cls = p["pos"]
+        pills_html = ""
+        bullets = p.get("bullets", [])
+        if bullets:
+            pills = "".join(f'<span class="bul {cls}">{txt}</span>' for cls, txt in bullets)
+            pills_html = f'<div class="bullets">{pills}</div>'
+
         rows += f"""
     <tr data-pos="{p['pos']}">
       <td class="l rank">{p['rank']}</td>
       <td class="l">
         <span class="player">{p['name']}</span><br>
         <span class="meta">{p['team']} · <span class="pos {pos_cls}">{p['pos']}</span></span>
+        {pills_html}
       </td>
       <td class="price">£{p['price']:.1f}m</td>
       <td class="green">+{p['transfers_in']:,}</td>
@@ -493,6 +569,12 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   .search-box {{ padding: 5px 10px; border: 1px solid #ccc; border-radius: 20px;
                  font-size: 12px; outline: none; width: 160px; }}
   .search-box:focus {{ border-color: #37003c; }}
+  .bullets {{ margin-top: 4px; display: flex; flex-wrap: wrap; gap: 3px; }}
+  .bul  {{ font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 3px; white-space: nowrap; }}
+  .bul-dgw  {{ background: #dbeafe; color: #1e40af; }}
+  .bul-warn {{ background: #fef3c7; color: #92400e; }}
+  .bul-good {{ background: #dcfce7; color: #166534; }}
+  .bul-info {{ background: #f3f4f6; color: #374151; }}
 </style>
 </head>
 <body>
@@ -692,24 +774,34 @@ def main():
     fixtures    = fetch_next_gw_fixtures(next_gw)
     fix_lookup  = build_fixture_lookup(fixtures)  # team_id -> {opponent_id, home, fdr}
 
-    # Attach fixture info to each player
+    # Attach fixture info to each player (supports DGW)
     for p in players:
-        info = fix_lookup.get(p["team_id"])
-        if info:
-            opp_short = teams_by_id[info["opponent_id"]]["short_name"]
-            venue     = "H" if info["home"] else "A"
-            p["fixture_str"] = f"{opp_short} ({venue})"
-            p["fdr"]         = info["fdr"]
-        else:
+        fixes = fix_lookup.get(p["team_id"], [])
+        p["all_fixtures"] = fixes
+        if len(fixes) == 0:
             p["fixture_str"] = "BLANK"
             p["fdr"]         = None
+        elif len(fixes) == 1:
+            opp   = teams_by_id[fixes[0]["opponent_id"]]["short_name"]
+            venue = "H" if fixes[0]["home"] else "A"
+            p["fixture_str"] = f"{opp} ({venue})"
+            p["fdr"]         = fixes[0]["fdr"]
+        else:  # DGW
+            parts = []
+            for f in fixes:
+                opp   = teams_by_id[f["opponent_id"]]["short_name"]
+                venue = "H" if f["home"] else "A"
+                parts.append(f"{opp}({venue})")
+            p["fixture_str"] = " & ".join(parts)
+            p["fdr"]         = min(f["fdr"] for f in fixes)
 
-    print(f"Fetching xGI for GW{gw_start}–{gw_end} from FPL…")
+    print(f"Fetching xGI + history for GW{gw_start}–{gw_end} from FPL…")
     for i, p in enumerate(players):
-        xGI, games = fetch_element_xgi_gw_range(p["id"], gw_start, gw_end)
-        p["xGI_l5"]    = xGI
-        p["fpl_games"]  = games
-        p["xGI_pg"]    = round(xGI / games, 2) if games else 0.0
+        xGI, games, history = fetch_element_summary(p["id"], gw_start, gw_end)
+        p["xGI_l5"]          = xGI
+        p["fpl_games"]        = games
+        p["xGI_pg"]          = round(xGI / games, 2) if games else 0.0
+        p["element_history"] = history
         print(f"  [{i+1}/{len(players)}] {p['name']}: {games} games, xGI={xGI}")
         time.sleep(0.25)
 
@@ -776,6 +868,12 @@ def main():
         p["shots_pg"] = round(ss["shots"] / ss["games"], 1) if ss["games"] else 0.0
         p["sot_pg"]   = round(ss["sot"]   / ss["games"], 1) if ss["games"] else 0.0
         p["rank"]     = i + 1
+
+    print("Generating player insight bullets…")
+    for p in players:
+        p["bullets"] = generate_bullets(p, teams_by_id, next_gw)
+        if p["bullets"]:
+            print(f"  {p['name']}: {[t for _, t in p['bullets']]}")
 
     print(f"Rendering HTML → {output_file}…")
     render_html(players, next_gw, gw_start, gw_end, output_file)
