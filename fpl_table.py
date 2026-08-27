@@ -5,11 +5,11 @@ FPL Transfer Targets Table Generator
 Fetches the top 15 most-transferred-in players for the current gameweek,
 then builds an HTML table with:
   - GW[next] fixture + difficulty rating (FPL / Premier League Opta API)
-  - Shots per game over the last 5 gameweeks (Sofascore)
-  - Shots on target per game over the last 5 gameweeks (Sofascore)
-  - Touches in opposition box per game over the last 5 gameweeks (PL Opta API)
+  - Shots, shots on target & touches in opposition box per game over the
+    stats window (Premier League Opta API, single per-player call)
   - Form (FPL — rolling last-5-GW average)
-  - xGI per game over the last 5 gameweeks (FPL / Opta)
+  - xGI per game over the stats window (FPL / Opta)
+  - xP* — FPL's own official next-gameweek point projection (ep_next)
   - Averages row for all listed players pinned at the top
   - Sortable columns + position filter
 
@@ -17,7 +17,9 @@ Run:
     python3 fpl_table.py            # writes fpl_gw<next>.html
     python3 fpl_table.py --top 20  # change number of players
 
-No API keys required. All data is from public endpoints.
+No API keys or third-party dependencies required. All data is plain HTTP
+JSON from the FPL and Premier League Opta APIs — no browser automation and
+no scraping of pages that can silently change shape.
 """
 
 import argparse
@@ -35,14 +37,6 @@ from pathlib import Path
 
 FPL_HEADERS = {"User-Agent": "Mozilla/5.0"}
 PL_HEADERS  = {"Origin": "https://www.premierleague.com", "User-Agent": "Mozilla/5.0"}
-SS_HEADERS  = {
-    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
-    "Accept": "application/json",
-}
-WEB_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-}
 
 
 def get(url, headers, retries=3, delay=0.3):
@@ -94,8 +88,17 @@ def top_transferred_in(elements, teams_by_id, n):
             "news":                        el.get("news", ""),
             "cost_change_event":           el.get("cost_change_event", 0),
             "chance_of_playing_next_round":el.get("chance_of_playing_next_round"),
+            "xp_next":                     _parse_ep(el.get("ep_next")),
         })
     return results
+
+
+def _parse_ep(val):
+    """Parse FPL's ep_next/ep_this fields, which come back as numeric strings."""
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
 
 
 def fetch_next_gw_fixtures(next_gw_id):
@@ -208,108 +211,19 @@ def find_pl_player_id(fpl_name, team_short, pl_name_id_map):
     return candidates[0][1]
 
 
-def fetch_player_tob(pl_player_id, fixture_ids, pl_season_id):
-    """Return total touches_in_opp_box for player across given fixtures."""
+def fetch_player_match_stats(pl_player_id, fixture_ids, pl_season_id):
+    """Return (touches_in_opp_box, total_shots, shots_on_target) for a player
+    summed across the given fixtures, all from a single PL Opta API call."""
     data = get(
         f"https://footballapi.pulselive.com/football/stats/player/{pl_player_id}"
         f"?comps=1&compSeasons={pl_season_id}&fixtures={fixture_ids}",
         PL_HEADERS,
     )
-    stat = next((s for s in data.get("stats", []) if s.get("name") == "touches_in_opp_box"), None)
-    return int(stat["value"]) if stat and stat.get("value") else 0
-
-
-# ---------------------------------------------------------------------------
-# Sofascore API
-# ---------------------------------------------------------------------------
-
-SS_TOURNAMENT_ID = 17  # Premier League
-SS_SEASON_LABEL  = "26/27"
-
-
-def fetch_ss_season_id():
-    data = get(
-        f"https://api.sofascore.com/api/v1/unique-tournament/{SS_TOURNAMENT_ID}/seasons",
-        SS_HEADERS,
-    )
-    for s in data.get("seasons", []):
-        if s.get("year") == SS_SEASON_LABEL:
-            return s["id"]
-    raise RuntimeError(f"Sofascore season '{SS_SEASON_LABEL}' not found — update SS_SEASON_LABEL.")
-
-
-def fetch_ss_events_for_rounds(season_id, gw_start, gw_end):
-    """Return list of {id, round, home, away} for all matches in gw_start..gw_end."""
-    events = []
-    for rnd in range(gw_start, gw_end + 1):
-        data = get(
-            f"https://api.sofascore.com/api/v1/unique-tournament/{SS_TOURNAMENT_ID}"
-            f"/season/{season_id}/events/round/{rnd}",
-            SS_HEADERS,
-        )
-        for e in data.get("events", []):
-            events.append({
-                "id":    e["id"],
-                "round": rnd,
-                "home":  e["homeTeam"]["name"],
-                "away":  e["awayTeam"]["name"],
-            })
-        time.sleep(0.25)
-    return events
-
-
-def fetch_player_shots_from_events(players, ss_events):
-    """
-    For each player in `players`, scan the relevant events and sum
-    totalShots, onTargetScoringAttempt, and touchesInOppBox across gw_start..gw_end.
-
-    players: list of dicts with keys 'name', 'team' (short), 'ss_search' (substring to match in Sofascore name)
-    Returns dict: player_name -> {shots, sot, tob, games}
-    """
-    team_to_players = {}
-    for p in players:
-        tk = p["ss_team_kw"]
-        team_to_players.setdefault(tk, []).append(p)
-
-    results = {p["name"]: {"shots": 0, "sot": 0, "games": 0} for p in players}
-
-    for event in ss_events:
-        relevant = []
-        for tk, plist in team_to_players.items():
-            if tk.lower() in event["home"].lower() or tk.lower() in event["away"].lower():
-                relevant.extend(plist)
-        if not relevant:
-            continue
-
-        try:
-            lineup = get(
-                f"https://api.sofascore.com/api/v1/event/{event['id']}/lineups",
-                SS_HEADERS,
-            )
-        except Exception as e:
-            print(f"  Skipping event {event['id']}: {e}", file=sys.stderr)
-            time.sleep(0.5)
-            continue
-
-        all_match_players = (
-            lineup.get("home", {}).get("players", []) +
-            lineup.get("away", {}).get("players", [])
-        )
-
-        for p in relevant:
-            kw = p["ss_name_kw"].lower()
-            for mp in all_match_players:
-                if kw in mp["player"]["name"].lower():
-                    stats = mp.get("statistics", {})
-                    if stats.get("minutesPlayed", 0) > 0:
-                        results[p["name"]]["shots"] += stats.get("totalShots", 0)
-                        results[p["name"]]["sot"]   += stats.get("onTargetScoringAttempt", 0)
-                        results[p["name"]]["games"] += 1
-                    break
-
-        time.sleep(0.3)
-
-    return results
+    stats = {s.get("name"): s.get("value") for s in data.get("stats", [])}
+    tob   = int(stats.get("touches_in_opp_box") or 0)
+    shots = int(stats.get("total_scoring_att") or 0)
+    sot   = int(stats.get("ontarget_scoring_att") or 0)
+    return tob, shots, sot
 
 
 # ---------------------------------------------------------------------------
@@ -375,58 +289,6 @@ def generate_bullets(p, teams_by_id, next_gw):
 
 
 # ---------------------------------------------------------------------------
-# FPLReview projections
-# ---------------------------------------------------------------------------
-
-def fetch_fplreview_projections(next_gw):
-    """Return dict: fpl_element_id (int) -> projected xP for next_gw, or
-    None if projections are unavailable this run (page unreachable, or its
-    structure changed so the server-rendered JSON can no longer be found).
-
-    FPLReview used to embed the full projections JSON server-side into the
-    free planner page (id="projections" element).  xP = pts90 * dmins / 90.
-    Callers must treat None distinctly from {} — None means "no data at all,
-    show xP* as unavailable"; {} would incorrectly read as "every player
-    projects to 0".
-    """
-    print("  Fetching FPLReview free planner (~9 MB, may take a moment)…")
-    try:
-        req = urllib.request.Request("https://fplreview.com/free-planner/", headers=WEB_HEADERS)
-        with urllib.request.urlopen(req, timeout=60) as r:
-            html = r.read().decode("utf-8", errors="ignore")
-    except Exception as e:
-        print(f"  ⚠ Could not fetch FPLReview page: {e}", file=sys.stderr)
-        return None
-
-    start = html.find('id="projections"')
-    if start == -1:
-        print(
-            "  ⚠ FPLReview's free planner no longer server-renders a "
-            "projections element (it's now a client-rendered app, and the "
-            "free planner tool requires a Patreon login) — xP* will be "
-            "shown as unavailable for this run.",
-            file=sys.stderr,
-        )
-        return None
-    content_start = html.index(">", start) + 1
-    content_end   = html.index("</",  content_start)
-    try:
-        proj = json.loads(html[content_start:content_end].strip())
-    except json.JSONDecodeError as e:
-        print(f"  ⚠ Could not parse FPLReview projections JSON: {e}", file=sys.stderr)
-        return None
-
-    gw_key = str(next_gw)
-    result = {}
-    for el_id_str, player in proj.items():
-        gw_data = player.get(gw_key, {})
-        pts90 = float(gw_data.get("pts90") or 0)
-        dmins = float(gw_data.get("dmins") or 0)
-        result[int(el_id_str)] = round(pts90 * dmins / 90, 1) if pts90 and dmins else 0.0
-    return result
-
-
-# ---------------------------------------------------------------------------
 # HTML output
 # ---------------------------------------------------------------------------
 
@@ -448,14 +310,14 @@ def _avg(players_data, key, digits=1):
 
 def _avg_or_none(players_data, key, digits=1):
     """Like _avg, but returns None if every player is missing this stat
-    (e.g. xP* when FPLReview projections are unavailable) instead of 0.0."""
+    (e.g. xP* for a player with no ep_next yet) instead of 0.0."""
     vals = [p.get(key) for p in players_data if p.get(key) is not None]
     return round(sum(vals) / len(vals), digits) if vals else None
 
 
 def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
     window_games = gw_end - gw_start + 1
-    xp_unavailable = bool(players_data) and all(p.get("fplr_xp") is None for p in players_data)
+    xp_unavailable = bool(players_data) and all(p.get("xp_next") is None for p in players_data)
 
     # Build averages across all listed players
     avgs = {
@@ -466,9 +328,9 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
         "form":       _avg(players_data, "form", 1),
         "xGI_pg":     _avg(players_data, "xGI_pg", 2),
         "transfers_in": round(sum(p["transfers_in"] for p in players_data) / len(players_data)) if players_data else 0,
-        "fplr_xp":    _avg_or_none(players_data, "fplr_xp", 1),
+        "xp_next":    _avg_or_none(players_data, "xp_next", 1),
     }
-    avg_xp_display = "—" if avgs["fplr_xp"] is None else avgs["fplr_xp"]
+    avg_xp_display = "—" if avgs["xp_next"] is None else avgs["xp_next"]
 
     avg_row = f"""
     <tr class="avg-row" data-pos="AVG">
@@ -503,10 +365,10 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
         )
         form_val = _safe_float(p.get("form", 0))
         form_cls = "hi" if form_val >= 8 else ("md" if form_val >= 5 else "lo")
-        apps     = p["ss_games"]
+        apps     = p.get("fpl_games", 0)
         apps_str = f'{apps}{"⚠" if apps < 3 else ""}'
 
-        xp_display = "—" if p.get("fplr_xp") is None else p["fplr_xp"]
+        xp_display = "—" if p.get("xp_next") is None else p["xp_next"]
 
         pos_cls = p["pos"]
         pills_html = ""
@@ -622,7 +484,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
 <h1>FPL GW{next_gw_id} — Most Transferred In</h1>
 <p class="sub">
   Stats cover {window_str} ·
-  Shots, SOT &amp; TOB: Sofascore (actual per match) ·
+  Shots, SOT &amp; TOB: Premier League Opta API (actual per match) ·
   xGI: FPL/Opta (actual) ·
   Form: FPL rolling last-5 average
 </p>
@@ -660,9 +522,9 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   </tbody>
 </table>
 <p class="footer">
-  Sources: FPL API · Sofascore · Premier League Opta API ·
+  Sources: FPL API · Premier League Opta API ·
   TOB/G = Touches in Opposition Box per game (PL Opta API) ·
-  xP* = {"FPLReview projections unavailable this run (see console output)" if xp_unavailable else f"FPLReview projected points for GW{next_gw_id}"} ·
+  xP* = {"unavailable this run (see console output)" if xp_unavailable else "FPL's own official next-GW point projection (ep_next)"} ·
   ⚠ = fewer than 3 appearances in window, small sample
 </p>
 
@@ -734,61 +596,18 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
 
 
 # ---------------------------------------------------------------------------
-# Player config: Sofascore name/team keywords + PL Opta ID overrides
+# Player config: PL Opta ID overrides
 # ---------------------------------------------------------------------------
-# These map an FPL web_name to the search keywords needed to find the player
-# in Sofascore lineup data.  Add new entries here if players are missing.
-
 # PL Opta player IDs — only needed when name-based matching is ambiguous
-# (e.g. multiple players share a common surname at the same club).
+# (e.g. multiple players share a common surname/first-name token at the
+# same club). Add an entry here if a player's Shots/SOT/TOB show 0
+# unexpectedly, or the console warns "no PL ID found".
 PLAYER_PL_CONFIG = {
     "Gabriel":    50234,   # Gabriel Magalhães (ARS DEF), not Martinelli or Jesus
     "Thiago":     124052,  # Igor Thiago (BRE FWD), not Thiago Alcântara
     "Virgil":     5140,    # Virgil van Dijk (LIV DEF)
     "Xavi":       69274,   # Xavi Simons (TOT MID)
     "João Pedro": 72371,   # João Pedro (CHE FWD), not Pedro Neto (both "Pedro", both CHE)
-}
-
-PLAYER_SS_CONFIG = {
-    # Keys are exact FPL web_name values.
-    # Values are (sofascore_name_substring, sofascore_team_substring).
-    # Add or update entries here whenever the top-15 changes significantly.
-    "Watkins":      ("Watkins",    "Aston Villa"),
-    "Gibbs-White":  ("Gibbs-White","Nottingham"),
-    "Rogers":       ("Rogers",     "Chelsea"),        # transferred from Aston Villa
-    "Virgil":       ("Virgil",     "Liverpool"),
-    "Thiago":       ("Thiago",     "Brentford"),      # Igor Thiago
-    "Mukiele":      ("Mukiele",    "Sunderland"),
-    "B.Fernandes":  ("Bruno Fern", "Manchester United"),
-    "Xavi":         ("Simons",     "Tottenham"),      # Xavi Simons
-    "Cunha":        ("Cunha",      "Manchester United"),
-    "Gabriel":      ("Magalh",     "Arsenal"),        # Gabriel Magalhães (not Gabriel Jesus)
-    "Cherki":       ("Cherki",     "Manchester City"),
-    "Tarkowski":    ("Tarkowski",  "Everton"),
-    "Pedro Porro":  ("Porro",      "Tottenham"),
-    "Haaland":       ("Haaland",        "Manchester City"),
-    "O'Reilly":      ("O'Reilly",       "Manchester City"),
-    "Okafor":        ("Okafor",         "Leeds"),
-    "Calvert-Lewin": ("Calvert-Lewin",  "Leeds"),
-    "Saliba":        ("Saliba",         "Arsenal"),
-    "Semenyo":       ("Semenyo",        "Manchester City"),
-    "Igor Jesus":    ("Igor Jesus",     "Nottingham"),
-    "Rice":          ("Rice",           "Arsenal"),
-    "Van Hecke":     ("van Hecke",      "Tottenham"),  # transferred from Brighton
-    # Added for GW2 2026/27 top-15 (transferred-in list changed with the new season):
-    "De Cuyper":    ("De Cuyper", "Brighton"),
-    "M.Sangaré":    ("Sangare",   "Brentford"),        # Mamadou Sangaré, not Ibrahim Sangaré (NFO)
-    "João Pedro":   ("João",      "Chelsea"),        # "Pedro" alone also matches Pedro Neto (CHE)
-    "Calafiori":    ("Calafiori", "Arsenal"),
-    "Kayode":       ("Kayode",    "Brentford"),
-    "Palmer":       ("Palmer",    "Chelsea"),
-    "Ødegaard":     ("degaard",   "Arsenal"),          # avoids the Ø for source-encoding safety
-    "Tzolis":       ("Tzolis",    "Arsenal"),
-    "Szoboszlai":   ("Szoboszlai","Liverpool"),
-    "Gvardiol":     ("Gvardiol",  "Manchester City"),
-    "Havertz":      ("Havertz",   "Arsenal"),
-    "Guéhi":        ("Marc",      "Manchester City"),  # avoids the é; unique first name on MCI roster
-    "Gakpo":        ("Gakpo",     "Liverpool"),
 }
 
 
@@ -817,15 +636,8 @@ def main():
 
     print(f"Fetching top {args.top} transferred-in players…")
     players = top_transferred_in(elements, teams_by_id, args.top)
-
-    print(f"Fetching FPLReview projected points for GW{next_gw}…")
-    fplr_proj = fetch_fplreview_projections(next_gw)
-    for p in players:
-        p["fplr_xp"] = fplr_proj.get(p["id"], 0.0) if fplr_proj is not None else None
-    if fplr_proj:
-        print(f"  Loaded projections for {len(fplr_proj)} players")
-    else:
-        print("  xP* unavailable this run — FPLReview free projections are down (see warning above)")
+    n_with_xp = sum(1 for p in players if p["xp_next"] is not None)
+    print(f"  xP* (FPL's own ep_next): {n_with_xp}/{len(players)} players have a projection")
 
     print(f"Fetching GW{next_gw} fixtures…")
     fixtures    = fetch_next_gw_fixtures(next_gw)
@@ -873,58 +685,25 @@ def main():
     print("Building PL player ID lookup…")
     pl_name_id_map = build_pl_name_id_map(pl_season_id)
 
-    print(f"Fetching touches in opposition box from PL Opta API…")
+    print(f"Fetching Shots/SOT/TOB from PL Opta API…")
     for i, p in enumerate(players):
         pl_id = find_pl_player_id(p["name"], p["team"], pl_name_id_map)
+        games = p.get("fpl_games", 0)
         if pl_id:
-            total_tob = fetch_player_tob(pl_id, pl_fixture_ids, pl_season_id)
-            games = p.get("fpl_games", 0)
-            p["tob_total"] = total_tob
-            p["tob_pg"]    = round(total_tob / games, 1) if games else 0.0
-            print(f"  [{i+1}/{len(players)}] {p['name']}: tob={total_tob} over {games}g = {p['tob_pg']}/g")
+            tob, shots, sot = fetch_player_match_stats(pl_id, pl_fixture_ids, pl_season_id)
+            p["tob_total"] = tob
+            p["tob_pg"]    = round(tob / games, 1) if games else 0.0
+            p["shots_pg"]  = round(shots / games, 1) if games else 0.0
+            p["sot_pg"]    = round(sot / games, 1) if games else 0.0
+            print(f"  [{i+1}/{len(players)}] {p['name']}: shots={shots} sot={sot} tob={tob} over {games}g")
         else:
             p["tob_total"] = 0
             p["tob_pg"]    = 0.0
+            p["shots_pg"]  = 0.0
+            p["sot_pg"]    = 0.0
             print(f"  [{i+1}/{len(players)}] {p['name']}: ⚠ no PL ID found", file=sys.stderr)
+        p["rank"] = i + 1
         time.sleep(0.3)
-
-    print("Fetching Sofascore season ID…")
-    ss_season_id = fetch_ss_season_id()
-    print(f"  Sofascore season ID: {ss_season_id}")
-
-    print(f"Fetching Sofascore events for GW{gw_start}–{gw_end}…")
-    ss_events = fetch_ss_events_for_rounds(ss_season_id, gw_start, gw_end)
-    print(f"  Found {len(ss_events)} events")
-
-    # Build Sofascore config for each player
-    ss_players = []
-    for p in players:
-        cfg = PLAYER_SS_CONFIG.get(p["name"])
-        if cfg:
-            ss_players.append({
-                "name":        p["name"],
-                "ss_name_kw":  cfg[0],
-                "ss_team_kw":  cfg[1],
-            })
-        else:
-            # Fallback: use the FPL web_name and team name
-            print(f"  ⚠ No Sofascore config for '{p['name']}' — using FPL name/team as fallback")
-            ss_players.append({
-                "name":       p["name"],
-                "ss_name_kw": p["name"],
-                "ss_team_kw": teams_by_id[p["team_id"]]["name"],
-            })
-
-    print(f"Fetching per-match shot stats from Sofascore for GW{gw_start}–{gw_end}…")
-    shot_stats = fetch_player_shots_from_events(ss_players, ss_events)
-
-    # Merge shot stats into player dicts
-    for i, p in enumerate(players):
-        ss = shot_stats.get(p["name"], {"shots": 0, "sot": 0, "games": 0})
-        p["ss_games"] = ss["games"]
-        p["shots_pg"] = round(ss["shots"] / ss["games"], 1) if ss["games"] else 0.0
-        p["sot_pg"]   = round(ss["sot"]   / ss["games"], 1) if ss["games"] else 0.0
-        p["rank"]     = i + 1
 
     print("Generating player insight bullets…")
     for p in players:
@@ -940,10 +719,11 @@ def main():
     print(f"{'#':<3} {'Player':<14} {'Apps':>4} {'Sh/G':>5} {'SOT/G':>6} {'TOB/G':>6} {'Form':>6} {'xGI/G':>7} {'xP*':>5}  Fixture (FDR)")
     print("-" * 86)
     for p in players:
-        apps = f"{p['ss_games']}{'⚠' if p['ss_games'] < 3 else ''}"
+        games = p.get("fpl_games", 0)
+        apps = f"{games}{'⚠' if games < 3 else ''}"
         fix  = p.get("fixture_str", "—")
         fdr  = str(p.get("fdr")) if p.get("fdr") is not None else "—"
-        xp   = "—" if p.get("fplr_xp") is None else p["fplr_xp"]
+        xp   = "—" if p.get("xp_next") is None else p["xp_next"]
         print(f"{p['rank']:<3} {p['name']:<14} {apps:>4} {p['shots_pg']:>5} {p['sot_pg']:>6} "
               f"{p['tob_pg']:>6} {p['form']:>6} {p['xGI_pg']:>7} {xp:>5}  {fix} ({fdr})")
 
