@@ -140,7 +140,7 @@ def fetch_element_summary(element_id, gw_start, gw_end):
 # Premier League Opta API  (team short names for fixture display)
 # ---------------------------------------------------------------------------
 
-PL_SEASON_LABEL = "2025/26"
+PL_SEASON_LABEL = "English Premier League Season 2026/2027"
 
 
 def fetch_pl_season_id():
@@ -224,7 +224,7 @@ def fetch_player_tob(pl_player_id, fixture_ids, pl_season_id):
 # ---------------------------------------------------------------------------
 
 SS_TOURNAMENT_ID = 17  # Premier League
-SS_SEASON_LABEL  = "25/26"
+SS_SEASON_LABEL  = "26/27"
 
 
 def fetch_ss_season_id():
@@ -379,10 +379,15 @@ def generate_bullets(p, teams_by_id, next_gw):
 # ---------------------------------------------------------------------------
 
 def fetch_fplreview_projections(next_gw):
-    """Return dict: fpl_element_id (int) -> projected xP for next_gw.
+    """Return dict: fpl_element_id (int) -> projected xP for next_gw, or
+    None if projections are unavailable this run (page unreachable, or its
+    structure changed so the server-rendered JSON can no longer be found).
 
-    FPLReview embeds the full projections JSON server-side into the free
-    planner page (id="projections" element).  xP = pts90 * dmins / 90.
+    FPLReview used to embed the full projections JSON server-side into the
+    free planner page (id="projections" element).  xP = pts90 * dmins / 90.
+    Callers must treat None distinctly from {} — None means "no data at all,
+    show xP* as unavailable"; {} would incorrectly read as "every player
+    projects to 0".
     """
     print("  Fetching FPLReview free planner (~9 MB, may take a moment)…")
     try:
@@ -391,19 +396,25 @@ def fetch_fplreview_projections(next_gw):
             html = r.read().decode("utf-8", errors="ignore")
     except Exception as e:
         print(f"  ⚠ Could not fetch FPLReview page: {e}", file=sys.stderr)
-        return {}
+        return None
 
     start = html.find('id="projections"')
     if start == -1:
-        print("  ⚠ projections element not found in FPLReview page", file=sys.stderr)
-        return {}
+        print(
+            "  ⚠ FPLReview's free planner no longer server-renders a "
+            "projections element (it's now a client-rendered app, and the "
+            "free planner tool requires a Patreon login) — xP* will be "
+            "shown as unavailable for this run.",
+            file=sys.stderr,
+        )
+        return None
     content_start = html.index(">", start) + 1
     content_end   = html.index("</",  content_start)
     try:
         proj = json.loads(html[content_start:content_end].strip())
     except json.JSONDecodeError as e:
         print(f"  ⚠ Could not parse FPLReview projections JSON: {e}", file=sys.stderr)
-        return {}
+        return None
 
     gw_key = str(next_gw)
     result = {}
@@ -435,7 +446,17 @@ def _avg(players_data, key, digits=1):
     return round(sum(vals) / len(vals), digits) if vals else 0.0
 
 
+def _avg_or_none(players_data, key, digits=1):
+    """Like _avg, but returns None if every player is missing this stat
+    (e.g. xP* when FPLReview projections are unavailable) instead of 0.0."""
+    vals = [p.get(key) for p in players_data if p.get(key) is not None]
+    return round(sum(vals) / len(vals), digits) if vals else None
+
+
 def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
+    window_games = gw_end - gw_start + 1
+    xp_unavailable = bool(players_data) and all(p.get("fplr_xp") is None for p in players_data)
+
     # Build averages across all listed players
     avgs = {
         "price":      _avg(players_data, "price", 1),
@@ -445,8 +466,9 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
         "form":       _avg(players_data, "form", 1),
         "xGI_pg":     _avg(players_data, "xGI_pg", 2),
         "transfers_in": round(sum(p["transfers_in"] for p in players_data) / len(players_data)) if players_data else 0,
-        "fplr_xp":    _avg(players_data, "fplr_xp", 1),
+        "fplr_xp":    _avg_or_none(players_data, "fplr_xp", 1),
     }
+    avg_xp_display = "—" if avgs["fplr_xp"] is None else avgs["fplr_xp"]
 
     avg_row = f"""
     <tr class="avg-row" data-pos="AVG">
@@ -462,7 +484,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <td>{avgs['tob_pg']}</td>
       <td><span class="form">{avgs['form']}</span></td>
       <td>{avgs['xGI_pg']}</td>
-      <td>{avgs['fplr_xp']}</td>
+      <td>{avg_xp_display}</td>
     </tr>"""
 
     rows = avg_row
@@ -483,6 +505,8 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
         form_cls = "hi" if form_val >= 8 else ("md" if form_val >= 5 else "lo")
         apps     = p["ss_games"]
         apps_str = f'{apps}{"⚠" if apps < 3 else ""}'
+
+        xp_display = "—" if p.get("fplr_xp") is None else p["fplr_xp"]
 
         pos_cls = p["pos"]
         pills_html = ""
@@ -509,8 +533,22 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <td>{p['tob_pg']}</td>
       <td><span class="form {form_cls}">{p['form']}</span></td>
       <td>{p['xGI_pg']}</td>
-      <td>{p['fplr_xp']}</td>
+      <td>{xp_display}</td>
     </tr>"""
+
+    if gw_start == gw_end:
+        window_str = f"GW{gw_start} only"
+    else:
+        window_str = f"GW{gw_start}–{gw_end}"
+
+    early_season_banner = ""
+    if window_games < 5:
+        early_season_banner = f"""
+<div class="early-season">
+  ⚠ Early season: the per-game columns below (Apps, Shots/G, SOT/G, TOB/G, xGI/G) are based on
+  just <strong>{window_games} gameweek{'s' if window_games != 1 else ''}</strong> ({window_str}),
+  not the usual 5-GW window — treat these as a small-sample snapshot, not a trend.
+</div>"""
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -575,16 +613,20 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   .bul-warn {{ background: #fef3c7; color: #92400e; }}
   .bul-good {{ background: #dcfce7; color: #166534; }}
   .bul-info {{ background: #f3f4f6; color: #374151; }}
+  .early-season {{ background: #fef3c7; color: #92400e; border: 1px solid #f5d78e;
+                    border-radius: 6px; padding: 10px 14px; font-size: 12.5px;
+                    margin-bottom: 14px; }}
 </style>
 </head>
 <body>
 <h1>FPL GW{next_gw_id} — Most Transferred In</h1>
 <p class="sub">
-  Stats cover GW{gw_start}–{gw_end} only ·
+  Stats cover {window_str} ·
   Shots, SOT &amp; TOB: Sofascore (actual per match) ·
   xGI: FPL/Opta (actual) ·
   Form: FPL rolling last-5 average
 </p>
+{early_season_banner}
 
 <div class="filters">
   <span class="filter-label">Position:</span>
@@ -605,7 +647,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <th onclick="sortTable(3)"><span class="sort-icon">Transfers ▲</span></th>
       <th onclick="sortTable(4)"><span class="sort-icon">GW{next_gw_id} Fixture</span></th>
       <th onclick="sortTable(5)"><span class="sort-icon">FDR</span></th>
-      <th onclick="sortTable(6)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">GW{gw_start}–{gw_end}</span></span></th>
+      <th onclick="sortTable(6)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">{window_str}</span></span></th>
       <th onclick="sortTable(7)"><span class="sort-icon">Shots/G</span></th>
       <th onclick="sortTable(8)"><span class="sort-icon">SOT/G</span></th>
       <th onclick="sortTable(9)"><span class="sort-icon">TOB/G</span></th>
@@ -620,7 +662,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
 <p class="footer">
   Sources: FPL API · Sofascore · Premier League Opta API ·
   TOB/G = Touches in Opposition Box per game (PL Opta API) ·
-  xP* = FPLReview projected points for GW{next_gw_id} ·
+  xP* = {"FPLReview projections unavailable this run (see console output)" if xp_unavailable else f"FPLReview projected points for GW{next_gw_id}"} ·
   ⚠ = fewer than 3 appearances in window, small sample
 </p>
 
@@ -704,6 +746,7 @@ PLAYER_PL_CONFIG = {
     "Thiago":     124052,  # Igor Thiago (BRE FWD), not Thiago Alcântara
     "Virgil":     5140,    # Virgil van Dijk (LIV DEF)
     "Xavi":       69274,   # Xavi Simons (TOT MID)
+    "João Pedro": 72371,   # João Pedro (CHE FWD), not Pedro Neto (both "Pedro", both CHE)
 }
 
 PLAYER_SS_CONFIG = {
@@ -712,8 +755,7 @@ PLAYER_SS_CONFIG = {
     # Add or update entries here whenever the top-15 changes significantly.
     "Watkins":      ("Watkins",    "Aston Villa"),
     "Gibbs-White":  ("Gibbs-White","Nottingham"),
-    "Bowen":        ("Bowen",      "West Ham"),
-    "Rogers":       ("Rogers",     "Aston Villa"),
+    "Rogers":       ("Rogers",     "Chelsea"),        # transferred from Aston Villa
     "Virgil":       ("Virgil",     "Liverpool"),
     "Thiago":       ("Thiago",     "Brentford"),      # Igor Thiago
     "Mukiele":      ("Mukiele",    "Sunderland"),
@@ -722,7 +764,6 @@ PLAYER_SS_CONFIG = {
     "Cunha":        ("Cunha",      "Manchester United"),
     "Gabriel":      ("Magalh",     "Arsenal"),        # Gabriel Magalhães (not Gabriel Jesus)
     "Cherki":       ("Cherki",     "Manchester City"),
-    "Mavropanos":   ("Mavropanos", "West Ham"),
     "Tarkowski":    ("Tarkowski",  "Everton"),
     "Pedro Porro":  ("Porro",      "Tottenham"),
     "Haaland":       ("Haaland",        "Manchester City"),
@@ -733,7 +774,21 @@ PLAYER_SS_CONFIG = {
     "Semenyo":       ("Semenyo",        "Manchester City"),
     "Igor Jesus":    ("Igor Jesus",     "Nottingham"),
     "Rice":          ("Rice",           "Arsenal"),
-    "Van Hecke":     ("van Hecke",      "Brighton"),
+    "Van Hecke":     ("van Hecke",      "Tottenham"),  # transferred from Brighton
+    # Added for GW2 2026/27 top-15 (transferred-in list changed with the new season):
+    "De Cuyper":    ("De Cuyper", "Brighton"),
+    "M.Sangaré":    ("Sangare",   "Brentford"),        # Mamadou Sangaré, not Ibrahim Sangaré (NFO)
+    "João Pedro":   ("João",      "Chelsea"),        # "Pedro" alone also matches Pedro Neto (CHE)
+    "Calafiori":    ("Calafiori", "Arsenal"),
+    "Kayode":       ("Kayode",    "Brentford"),
+    "Palmer":       ("Palmer",    "Chelsea"),
+    "Ødegaard":     ("degaard",   "Arsenal"),          # avoids the Ø for source-encoding safety
+    "Tzolis":       ("Tzolis",    "Arsenal"),
+    "Szoboszlai":   ("Szoboszlai","Liverpool"),
+    "Gvardiol":     ("Gvardiol",  "Manchester City"),
+    "Havertz":      ("Havertz",   "Arsenal"),
+    "Guéhi":        ("Marc",      "Manchester City"),  # avoids the é; unique first name on MCI roster
+    "Gakpo":        ("Gakpo",     "Liverpool"),
 }
 
 
@@ -766,9 +821,11 @@ def main():
     print(f"Fetching FPLReview projected points for GW{next_gw}…")
     fplr_proj = fetch_fplreview_projections(next_gw)
     for p in players:
-        p["fplr_xp"] = fplr_proj.get(p["id"], 0.0)
+        p["fplr_xp"] = fplr_proj.get(p["id"], 0.0) if fplr_proj is not None else None
     if fplr_proj:
         print(f"  Loaded projections for {len(fplr_proj)} players")
+    else:
+        print("  xP* unavailable this run — FPLReview free projections are down (see warning above)")
 
     print(f"Fetching GW{next_gw} fixtures…")
     fixtures    = fetch_next_gw_fixtures(next_gw)
@@ -886,8 +943,9 @@ def main():
         apps = f"{p['ss_games']}{'⚠' if p['ss_games'] < 3 else ''}"
         fix  = p.get("fixture_str", "—")
         fdr  = str(p.get("fdr")) if p.get("fdr") is not None else "—"
+        xp   = "—" if p.get("fplr_xp") is None else p["fplr_xp"]
         print(f"{p['rank']:<3} {p['name']:<14} {apps:>4} {p['shots_pg']:>5} {p['sot_pg']:>6} "
-              f"{p['tob_pg']:>6} {p['form']:>6} {p['xGI_pg']:>7} {p['fplr_xp']:>5}  {fix} ({fdr})")
+              f"{p['tob_pg']:>6} {p['form']:>6} {p['xGI_pg']:>7} {xp:>5}  {fix} ({fdr})")
 
 
 if __name__ == "__main__":

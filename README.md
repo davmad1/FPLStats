@@ -54,9 +54,21 @@ python3 fpl_table.py --out my_table.html
 At the start of each season, update two constants near the top of `fpl_table.py`:
 
 ```python
-PL_SEASON_LABEL = "2025/26"   # Premier League Opta API season label
-SS_SEASON_LABEL = "25/26"     # Sofascore season label
+PL_SEASON_LABEL = "English Premier League Season 2026/2027"   # Premier League Opta API season label
+SS_SEASON_LABEL = "26/27"                                      # Sofascore season label
 ```
+
+Don't assume the label format carries over from last season — check the actual API response each
+time (`GET .../competitions/1/compseasons?page=0&pageSize=10`, matched on the exact `label` string).
+The newest PL Opta season has shown up with a verbose label (`"English Premier League Season
+2026/2027"`) while every prior season used the short form (`"2025/26"`); Sofascore's `year` field
+has stayed a consistent `"26/27"`-style string. `fetch_pl_season_id` only reads the first 10 rows —
+confirm the new season is on that page before relying on it.
+
+At GW2 (and any early gameweek), `gw_start = max(1, current_gw - 4)` collapses the "last 5 GWs"
+window to just 1–2 real gameweeks. The HTML output already surfaces this (an amber banner plus the
+sub-header and Apps column header spell out the actual window) — don't read the early-season table
+as a 5-game trend.
 
 ## Player name config
 
@@ -95,4 +107,8 @@ Add an entry here if a player's TOB/G shows 0 unexpectedly.
 - **FPL API** — `https://fantasy.premierleague.com/api/` (unofficial, no auth required)
 - **Premier League Opta API** — `https://footballapi.pulselive.com/football/` (no auth required)
 - **Sofascore** — `https://api.sofascore.com/api/v1/` (no auth required)
-- **FPLReview** — `https://fplreview.com/free-planner/` (no auth required; projections are server-rendered into the page HTML)
+- **FPLReview** — `https://fplreview.com/free-planner/` — **as of Aug 2026 this is a client-rendered
+  app and the free planner tool requires a Patreon login**, so the server-rendered `id="projections"`
+  JSON this script used to scrape is gone. `fetch_fplreview_projections` detects this and returns
+  `None`; the xP* column then renders as `—` instead of a false `0.0` for every player. If FPLReview
+  ships a new public data source, update that function's parsing to match it.
