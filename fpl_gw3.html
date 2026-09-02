@@ -40,6 +40,11 @@
   .chip   { display: inline-block; padding: 3px 8px; border-radius: 4px;
              font-weight: 700; font-size: 12px; }
   .muted  { background: #ddd; color: #666; }
+  .fdr-strip { display: inline-flex; gap: 3px; }
+  .fdr-box { display: inline-flex; align-items: center; justify-content: center;
+              width: 18px; height: 18px; border-radius: 3px; font-weight: 700;
+              font-size: 10px; cursor: default; }
+  .fdr-box.muted { background: #eee; color: #aaa; }
   .form   { font-weight: 700; }
   .hi { color: #008000; }
   .md { color: #cc8800; }
@@ -99,7 +104,7 @@
       <th onclick="sortTable(2)"><span class="sort-icon">£</span></th>
       <th onclick="sortTable(3)"><span class="sort-icon">Transfers ▲</span></th>
       <th onclick="sortTable(4)"><span class="sort-icon">GW3 Fixture</span></th>
-      <th onclick="sortTable(5)"><span class="sort-icon">FDR</span></th>
+      <th onclick="sortTable(5)"><span class="sort-icon">FDR<br><span style="font-weight:400;font-size:10px">Next 5 GWs</span></span></th>
       <th onclick="sortTable(6)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">GW1–2</span></span></th>
       <th onclick="sortTable(7)"><span class="sort-icon">Shots/G</span></th>
       <th onclick="sortTable(8)"><span class="sort-icon">SOT/G</span></th>
@@ -135,7 +140,7 @@
       <td class="price">£7.7m</td>
       <td class="green">+1,168,340</td>
       <td>COV (H)</td>
-      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" title="COV">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="mun">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="SUN">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="liv">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="IPS">2</span></div></td>
       <td>2⚠</td>
       <td>1.5</td>
       <td>1.5</td>
@@ -154,7 +159,7 @@
       <td class="price">£6.1m</td>
       <td class="green">+633,436</td>
       <td>BOU (H)</td>
-      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td data-sort="13"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" title="BOU">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="lee">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="HUL">2</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="cov">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="AVL">3</span></div></td>
       <td>2⚠</td>
       <td>3.0</td>
       <td>1.0</td>
@@ -173,7 +178,7 @@
       <td class="price">£6.1m</td>
       <td class="green">+505,293</td>
       <td>BOU (H)</td>
-      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td data-sort="13"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" title="BOU">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="lee">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="HUL">2</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="cov">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="AVL">3</span></div></td>
       <td>2⚠</td>
       <td>2.0</td>
       <td>1.5</td>
@@ -192,7 +197,7 @@
       <td class="price">£4.7m</td>
       <td class="green">+497,878</td>
       <td>LEE (H)</td>
-      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" title="LEE">2</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="cov">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="ARS">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="sun">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="CRY">3</span></div></td>
       <td>2⚠</td>
       <td>2.5</td>
       <td>0.5</td>
@@ -211,7 +216,7 @@
       <td class="price">£4.1m</td>
       <td class="green">+426,766</td>
       <td>AVL (H)</td>
-      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" title="AVL">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="che">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="new">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="EVE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="ful">3</span></div></td>
       <td>2⚠</td>
       <td>0.5</td>
       <td>0.5</td>
@@ -230,7 +235,7 @@
       <td class="price">£5.1m</td>
       <td class="green">+359,419</td>
       <td>BOU (H)</td>
-      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td data-sort="13"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" title="BOU">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="lee">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="HUL">2</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="cov">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="AVL">3</span></div></td>
       <td>2⚠</td>
       <td>0.5</td>
       <td>0.0</td>
@@ -249,7 +254,7 @@
       <td class="price">£5.6m</td>
       <td class="green">+354,958</td>
       <td>COV (H)</td>
-      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" title="COV">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="mun">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="SUN">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="liv">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="IPS">2</span></div></td>
       <td>2⚠</td>
       <td>0.5</td>
       <td>0.5</td>
@@ -268,7 +273,7 @@
       <td class="price">£5.7m</td>
       <td class="green">+348,771</td>
       <td>SUN (H)</td>
-      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
+      <td data-sort="17"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" title="SUN">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="bou">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="CHE">4</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="avl">4</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="LIV">4</span></div></td>
       <td>2⚠</td>
       <td>2.0</td>
       <td>0.5</td>
@@ -287,7 +292,7 @@
       <td class="price">£7.7m</td>
       <td class="green">+307,215</td>
       <td>ARS (A)</td>
-      <td><span class="chip" style="background:#cc0000;color:#fff">5</span></td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#cc0000;color:#fff" title="ars">5</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="HUL">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="bre">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="BOU">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="eve">3</span></div></td>
       <td>2⚠</td>
       <td>4.5</td>
       <td>1.5</td>
@@ -306,7 +311,7 @@
       <td class="price">£5.6m</td>
       <td class="green">+307,097</td>
       <td>CHE (H)</td>
-      <td><span class="chip" style="background:#ff8060;color:#fff">4</span></td>
+      <td data-sort="15"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" title="CHE">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="sun">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="bha">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="LEE">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="nfo">3</span></div></td>
       <td>2⚠</td>
       <td>1.0</td>
       <td>0.0</td>
@@ -325,7 +330,7 @@
       <td class="price">£9.6m</td>
       <td class="green">+265,955</td>
       <td>ARS (A)</td>
-      <td><span class="chip" style="background:#cc0000;color:#fff">5</span></td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#cc0000;color:#fff" title="ars">5</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="HUL">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="bre">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="BOU">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="eve">3</span></div></td>
       <td>2⚠</td>
       <td>4.5</td>
       <td>1.5</td>
@@ -344,7 +349,7 @@
       <td class="price">£12.0m</td>
       <td class="green">+263,247</td>
       <td>EVE (A)</td>
-      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" title="eve">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="MCI">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="ful">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="TOT">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="lee">3</span></div></td>
       <td>2⚠</td>
       <td>5.5</td>
       <td>2.0</td>
@@ -363,7 +368,7 @@
       <td class="price">£4.5m</td>
       <td class="green">+250,065</td>
       <td>AVL (H)</td>
-      <td><span class="chip" style="background:#e7e7e7;color:#333">3</span></td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" title="AVL">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="che">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="new">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="EVE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="ful">3</span></div></td>
       <td>2⚠</td>
       <td>0.0</td>
       <td>0.0</td>
@@ -382,7 +387,7 @@
       <td class="price">£15.5m</td>
       <td class="green">+247,223</td>
       <td>COV (H)</td>
-      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" title="COV">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="mun">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="SUN">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="liv">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="IPS">2</span></div></td>
       <td>2⚠</td>
       <td>5.0</td>
       <td>2.5</td>
@@ -401,7 +406,7 @@
       <td class="price">£5.5m</td>
       <td class="green">+229,521</td>
       <td>LEE (H)</td>
-      <td><span class="chip" style="background:#01f9a7;color:#333">2</span></td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" title="LEE">2</span><span class="fdr-box" style="background:#01f9a7;color:#333" title="cov">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" title="ARS">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="sun">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" title="CRY">3</span></div></td>
       <td>2⚠</td>
       <td>0.5</td>
       <td>0.5</td>
@@ -416,7 +421,8 @@
   Sources: FPL API · Premier League Opta API ·
   TOB/G = Touches in Opposition Box per game (PL Opta API) ·
   xP* = FPL's own official next-GW point projection (ep_next) ·
-  ⚠ = fewer than 3 appearances in window, small sample
+  ⚠ = fewer than 3 appearances in window, small sample ·
+  FDR boxes = next 5 GWs, easiest→hardest; hover a box for the opponent (CAPS = home, lowercase = away)
 </p>
 
 <script>
@@ -455,7 +461,9 @@
 
   function getCellValue(row, col) {
     var cell = row.cells[col];
-    return cell ? (cell.innerText || cell.textContent).trim() : '';
+    if (!cell) return '';
+    if (cell.dataset && cell.dataset.sort) return cell.dataset.sort;
+    return (cell.innerText || cell.textContent).trim();
   }
 
   function setFilter(pos, el) {

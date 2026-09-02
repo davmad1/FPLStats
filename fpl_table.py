@@ -110,15 +110,29 @@ def fetch_next_gw_fixtures(next_gw_id):
     return data  # list of fixture dicts
 
 
+def fetch_fixtures_for_gws(gw_ids):
+    """Return combined list of fixture dicts (each still tagged with its own
+    'event' field) for every GW id in gw_ids. One HTTP call per GW — the FPL
+    fixtures endpoint only accepts a single ?event= at a time."""
+    all_fixtures = []
+    for gw_id in gw_ids:
+        all_fixtures.extend(fetch_next_gw_fixtures(gw_id))
+    return all_fixtures
+
+
 def build_fixture_lookup(fixtures):
-    """Return dict: team_id -> list of {opponent_id, home, fdr}.
-    A list allows multiple entries per team for double gameweeks.
+    """Return dict: team_id -> list of {event, opponent_id, home, fdr}, sorted
+    by GW. A list allows multiple entries per team per GW for double gameweeks,
+    and the fixtures passed in may span several GWs at once.
     """
     lookup = {}
     for f in fixtures:
         h, a = f["team_h"], f["team_a"]
-        lookup.setdefault(h, []).append({"opponent_id": a, "home": True,  "fdr": f["team_h_difficulty"]})
-        lookup.setdefault(a, []).append({"opponent_id": h, "home": False, "fdr": f["team_a_difficulty"]})
+        gw = f["event"]
+        lookup.setdefault(h, []).append({"event": gw, "opponent_id": a, "home": True,  "fdr": f["team_h_difficulty"]})
+        lookup.setdefault(a, []).append({"event": gw, "opponent_id": h, "home": False, "fdr": f["team_a_difficulty"]})
+    for team_id in lookup:
+        lookup[team_id].sort(key=lambda x: x["event"])
     return lookup
 
 
@@ -296,6 +310,32 @@ FDR_BG   = {1:"#00ff85", 2:"#01f9a7", 3:"#e7e7e7", 4:"#ff8060", 5:"#cc0000"}
 FDR_FG   = {1:"#333",    2:"#333",    3:"#333",    4:"#fff",    5:"#fff"}
 
 
+def _fdr_strip_html(strip):
+    """Render the next-5-GW difficulty strip: one small colored box per GW,
+    each with a title tooltip showing the opponent (CAPS = home, lowercase =
+    away). Also returns the data-sort value (sum of known FDRs, lower = easier
+    run of fixtures)."""
+    if not strip:
+        return '<span class="chip muted">—</span>', ""
+
+    boxes = []
+    known_fdrs = []
+    for slot in strip:
+        fdr = slot["fdr"]
+        if fdr is None:
+            boxes.append(f'<span class="fdr-box muted" title="GW{slot["gw"]}: BLANK">–</span>')
+        else:
+            known_fdrs.append(fdr)
+            bg = FDR_BG.get(fdr, "#ddd")
+            fg = FDR_FG.get(fdr, "#666")
+            boxes.append(
+                f'<span class="fdr-box" style="background:{bg};color:{fg}" '
+                f'title="{slot["tooltip"]}">{fdr}</span>'
+            )
+    sort_val = str(sum(known_fdrs)) if known_fdrs else ""
+    return f'<div class="fdr-strip">{"".join(boxes)}</div>', sort_val
+
+
 def _safe_float(val, default=0.0):
     try:
         return float(val)
@@ -351,14 +391,8 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
 
     rows = avg_row
     for p in players_data:
-        fdr    = p.get("fdr")
         fix    = p.get("fixture_str", "—")
-        bg     = FDR_BG.get(fdr, "#ddd")
-        fg     = FDR_FG.get(fdr, "#666")
-        fdr_html = (
-            f'<span class="chip" style="background:{bg};color:{fg}">{fdr}</span>'
-            if fdr else '<span class="chip muted">—</span>'
-        )
+        fdr_html, fdr_sort = _fdr_strip_html(p.get("fdr_strip", []))
         fix_html = (
             '<span class="chip muted">BLANK</span>' if fix == "BLANK"
             else fix
@@ -388,7 +422,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <td class="price">£{p['price']:.1f}m</td>
       <td class="green">+{p['transfers_in']:,}</td>
       <td>{fix_html}</td>
-      <td>{fdr_html}</td>
+      <td data-sort="{fdr_sort}">{fdr_html}</td>
       <td>{apps_str}</td>
       <td>{p['shots_pg']}</td>
       <td>{p['sot_pg']}</td>
@@ -454,6 +488,11 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   .chip   {{ display: inline-block; padding: 3px 8px; border-radius: 4px;
              font-weight: 700; font-size: 12px; }}
   .muted  {{ background: #ddd; color: #666; }}
+  .fdr-strip {{ display: inline-flex; gap: 3px; }}
+  .fdr-box {{ display: inline-flex; align-items: center; justify-content: center;
+              width: 18px; height: 18px; border-radius: 3px; font-weight: 700;
+              font-size: 10px; cursor: default; }}
+  .fdr-box.muted {{ background: #eee; color: #aaa; }}
   .form   {{ font-weight: 700; }}
   .hi {{ color: #008000; }}
   .md {{ color: #cc8800; }}
@@ -508,7 +547,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <th onclick="sortTable(2)"><span class="sort-icon">£</span></th>
       <th onclick="sortTable(3)"><span class="sort-icon">Transfers ▲</span></th>
       <th onclick="sortTable(4)"><span class="sort-icon">GW{next_gw_id} Fixture</span></th>
-      <th onclick="sortTable(5)"><span class="sort-icon">FDR</span></th>
+      <th onclick="sortTable(5)"><span class="sort-icon">FDR<br><span style="font-weight:400;font-size:10px">Next 5 GWs</span></span></th>
       <th onclick="sortTable(6)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">{window_str}</span></span></th>
       <th onclick="sortTable(7)"><span class="sort-icon">Shots/G</span></th>
       <th onclick="sortTable(8)"><span class="sort-icon">SOT/G</span></th>
@@ -525,7 +564,8 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   Sources: FPL API · Premier League Opta API ·
   TOB/G = Touches in Opposition Box per game (PL Opta API) ·
   xP* = {"unavailable this run (see console output)" if xp_unavailable else "FPL's own official next-GW point projection (ep_next)"} ·
-  ⚠ = fewer than 3 appearances in window, small sample
+  ⚠ = fewer than 3 appearances in window, small sample ·
+  FDR boxes = next 5 GWs, easiest→hardest; hover a box for the opponent (CAPS = home, lowercase = away)
 </p>
 
 <script>
@@ -564,7 +604,9 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
 
   function getCellValue(row, col) {{
     var cell = row.cells[col];
-    return cell ? (cell.innerText || cell.textContent).trim() : '';
+    if (!cell) return '';
+    if (cell.dataset && cell.dataset.sort) return cell.dataset.sort;
+    return (cell.innerText || cell.textContent).trim();
   }}
 
   function setFilter(pos, el) {{
@@ -639,30 +681,53 @@ def main():
     n_with_xp = sum(1 for p in players if p["xp_next"] is not None)
     print(f"  xP* (FPL's own ep_next): {n_with_xp}/{len(players)} players have a projection")
 
-    print(f"Fetching GW{next_gw} fixtures…")
-    fixtures    = fetch_next_gw_fixtures(next_gw)
-    fix_lookup  = build_fixture_lookup(fixtures)  # team_id -> {opponent_id, home, fdr}
+    max_gw       = max(e["id"] for e in events)
+    next5_gw_ids = [g for g in range(next_gw, next_gw + 5) if g <= max_gw]
+    print(f"Fetching GW{next5_gw_ids[0]}–{next5_gw_ids[-1]} fixtures…")
+    fixtures    = fetch_fixtures_for_gws(next5_gw_ids)
+    fix_lookup  = build_fixture_lookup(fixtures)  # team_id -> [{event, opponent_id, home, fdr}]
 
-    # Attach fixture info to each player (supports DGW)
+    # Attach fixture info to each player (supports DGW/BGW)
     for p in players:
-        fixes = fix_lookup.get(p["team_id"], [])
-        p["all_fixtures"] = fixes
-        if len(fixes) == 0:
+        fixes_all     = fix_lookup.get(p["team_id"], [])
+        next_gw_fixes = [f for f in fixes_all if f["event"] == next_gw]
+        p["all_fixtures"] = next_gw_fixes  # used by generate_bullets() for DGW detection
+        if len(next_gw_fixes) == 0:
             p["fixture_str"] = "BLANK"
             p["fdr"]         = None
-        elif len(fixes) == 1:
-            opp   = teams_by_id[fixes[0]["opponent_id"]]["short_name"]
-            venue = "H" if fixes[0]["home"] else "A"
+        elif len(next_gw_fixes) == 1:
+            opp   = teams_by_id[next_gw_fixes[0]["opponent_id"]]["short_name"]
+            venue = "H" if next_gw_fixes[0]["home"] else "A"
             p["fixture_str"] = f"{opp} ({venue})"
-            p["fdr"]         = fixes[0]["fdr"]
+            p["fdr"]         = next_gw_fixes[0]["fdr"]
         else:  # DGW
             parts = []
-            for f in fixes:
+            for f in next_gw_fixes:
                 opp   = teams_by_id[f["opponent_id"]]["short_name"]
                 venue = "H" if f["home"] else "A"
                 parts.append(f"{opp}({venue})")
             p["fixture_str"] = " & ".join(parts)
-            p["fdr"]         = min(f["fdr"] for f in fixes)
+            p["fdr"]         = min(f["fdr"] for f in next_gw_fixes)
+
+        # Next-5-GW difficulty strip: one slot per upcoming GW, each slot
+        # carrying the easiest FDR of that GW (DGW) plus a succinct
+        # opponent tooltip (CAPS = home, lowercase = away; "/"-joined for DGW).
+        strip = []
+        for gw in next5_gw_ids:
+            gw_fixes = [f for f in fixes_all if f["event"] == gw]
+            if not gw_fixes:
+                strip.append({"gw": gw, "fdr": None, "tooltip": "BLANK"})
+            else:
+                labels = []
+                for f in gw_fixes:
+                    opp = teams_by_id[f["opponent_id"]]["short_name"]
+                    labels.append(opp.upper() if f["home"] else opp.lower())
+                strip.append({
+                    "gw": gw,
+                    "fdr": min(f["fdr"] for f in gw_fixes),
+                    "tooltip": "/".join(labels),
+                })
+        p["fdr_strip"] = strip
 
     print(f"Fetching xGI + history for GW{gw_start}–{gw_end} from FPL…")
     for i, p in enumerate(players):

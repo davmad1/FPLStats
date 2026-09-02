@@ -8,7 +8,7 @@ Generates an interactive HTML table of the top transferred-in players each gamew
 |--------|--------|-------|
 | Transfers ▲ | FPL API | Transfers in during the current GW deadline window |
 | GW Fixture | FPL API | Next gameweek opponent and venue (H/A) |
-| FDR | Premier League Opta API | Fixture difficulty 1 (easiest) → 5 (hardest) |
+| FDR | FPL API | Next 5 GWs' fixture difficulty, 1 (easiest) → 5 (hardest); hover a box for the opponent (CAPS = home, lowercase = away) |
 | Apps | FPL API | Appearances with >0 minutes in the stats window |
 | Shots/G | Premier League Opta API | Total shots per game, stats window |
 | SOT/G | Premier League Opta API | Shots on target per game, stats window |
