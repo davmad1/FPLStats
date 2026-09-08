@@ -2,20 +2,23 @@
 """
 FPL Transfer Targets Table Generator
 -------------------------------------
-Fetches the top 15 most-transferred-in players for the current gameweek,
-then builds an HTML table with:
+Fetches the top 25 most-transferred-in players AND the top 25 by Effective
+Ownership (EO) for the current gameweek, then builds an HTML page with a
+toggle between the two lists, each with:
   - GW[next] fixture + difficulty rating (FPL / Premier League Opta API)
+  - Effective Ownership % (sampled from FPL's global "Overall" league)
   - Shots, shots on target & touches in opposition box per game over the
     stats window (Premier League Opta API, single per-player call)
   - Form (FPL — rolling last-5-GW average)
   - xGI per game over the stats window (FPL / Opta)
   - xP* — FPL's own official next-gameweek point projection (ep_next)
-  - Averages row for all listed players pinned at the top
-  - Sortable columns + position filter
+  - Averages row per list, frozen under the header while scrolling
+  - Sortable columns, position filter, pagination
 
 Run:
-    python3 fpl_table.py            # writes fpl_gw<next>.html
-    python3 fpl_table.py --top 20  # change number of players
+    python3 fpl_table.py                # writes fpl_gw<next>.html
+    python3 fpl_table.py --top 20        # change number of players per list
+    python3 fpl_table.py --eo-sample 500 # sample more managers for EO (slower)
 
 No API keys or third-party dependencies required. All data is plain HTTP
 JSON from the FPL and Premier League Opta APIs — no browser automation and
@@ -23,6 +26,7 @@ no scraping of pages that can silently change shape.
 """
 
 import argparse
+import concurrent.futures
 import json
 import re
 import sys
@@ -69,28 +73,109 @@ def current_and_next_gw(events):
     return current["id"], nxt["id"]
 
 
-def top_transferred_in(elements, teams_by_id, n):
-    """Return top-n players by transfers_in_event with enriched fields."""
+def build_player_record(el, teams_by_id, eo_map):
+    """Return an enriched player dict for one FPL element."""
     pos_map = {1: "GKP", 2: "DEF", 3: "MID", 4: "FWD"}
-    sorted_els = sorted(elements, key=lambda x: x.get("transfers_in_event", 0), reverse=True)
-    results = []
-    for el in sorted_els[:n]:
-        results.append({
-            "id":                          el["id"],
-            "name":                        el["web_name"],
-            "team_id":                     el["team"],
-            "team":                        teams_by_id[el["team"]]["short_name"],
-            "pos":                         pos_map.get(el["element_type"], "?"),
-            "price":                       el["now_cost"] / 10,
-            "transfers_in":                el.get("transfers_in_event", 0),
-            "form":                        el.get("form", "0.0"),
-            "xGI_season":                  float(el.get("expected_goal_involvements", 0)),
-            "news":                        el.get("news", ""),
-            "cost_change_event":           el.get("cost_change_event", 0),
-            "chance_of_playing_next_round":el.get("chance_of_playing_next_round"),
-            "xp_next":                     _parse_ep(el.get("ep_next")),
-        })
-    return results
+    return {
+        "id":                          el["id"],
+        "name":                        el["web_name"],
+        "team_id":                     el["team"],
+        "team":                        teams_by_id[el["team"]]["short_name"],
+        "pos":                         pos_map.get(el["element_type"], "?"),
+        "price":                       el["now_cost"] / 10,
+        "transfers_in":                el.get("transfers_in_event", 0),
+        "eo":                          eo_map.get(el["id"], 0.0),
+        "form":                        el.get("form", "0.0"),
+        "xGI_season":                  float(el.get("expected_goal_involvements", 0)),
+        "news":                        el.get("news", ""),
+        "cost_change_event":           el.get("cost_change_event", 0),
+        "chance_of_playing_next_round":el.get("chance_of_playing_next_round"),
+        "xp_next":                     _parse_ep(el.get("ep_next")),
+    }
+
+
+def top_n_elements(elements, n, key_func):
+    """Return the top-n raw FPL element dicts by key_func, descending."""
+    return sorted(elements, key=key_func, reverse=True)[:n]
+
+
+# ---------------------------------------------------------------------------
+# Effective Ownership (EO)
+# ---------------------------------------------------------------------------
+# FPL's public API doesn't expose captaincy directly, but the same technique
+# sites like LiveFPL/FotPrem use works fine here: sample the picks of the
+# top-ranked managers in FPL's global "Overall" classic league (id 314) for
+# the current (already-locked) gameweek, and tally:
+#   EO% = (managers who own the player + who captained them + who triple-
+#          captained them) / sample size * 100
+# A pick's "multiplier" is 2 for a normal captain and 3 for a triple captain,
+# so no separate chip lookup is needed.
+
+OVERALL_LEAGUE_ID = 314
+
+
+def fetch_overall_league_sample(sample_size):
+    """Return up to sample_size entry IDs from the top of the global 'Overall'
+    classic league, ordered by rank."""
+    entry_ids = []
+    page = 1
+    while len(entry_ids) < sample_size:
+        data = get(
+            f"https://fantasy.premierleague.com/api/leagues-classic/{OVERALL_LEAGUE_ID}/standings/"
+            f"?page_standings={page}",
+            FPL_HEADERS,
+        )
+        results = data.get("standings", {}).get("results", [])
+        if not results:
+            break
+        entry_ids.extend(r["entry"] for r in results)
+        if not data.get("standings", {}).get("has_next"):
+            break
+        page += 1
+    return entry_ids[:sample_size]
+
+
+def fetch_entry_picks(entry_id, gw_id):
+    """Return one manager's picks list for gw_id, or None on any failure
+    (private/deleted entry, transient error, etc.) — callers should skip it."""
+    try:
+        data = get(
+            f"https://fantasy.premierleague.com/api/entry/{entry_id}/event/{gw_id}/picks/",
+            FPL_HEADERS,
+            retries=2,
+            delay=0.2,
+        )
+        return data.get("picks", [])
+    except Exception:
+        return None
+
+
+def fetch_eo_map(gw_id, sample_size, max_workers=10):
+    """Sample the top `sample_size` 'Overall' league managers' picks for gw_id
+    and return (eo_map: {element_id: eo_pct}, actual_sample_count)."""
+    entry_ids = fetch_overall_league_sample(sample_size)
+    owned, captain, triple = {}, {}, {}
+    ok = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+        for picks in ex.map(lambda eid: fetch_entry_picks(eid, gw_id), entry_ids):
+            if picks is None:
+                continue
+            ok += 1
+            for p in picks:
+                el = p["element"]
+                owned[el] = owned.get(el, 0) + 1
+                if p.get("is_captain"):
+                    captain[el] = captain.get(el, 0) + 1
+                if p.get("multiplier", 1) == 3:
+                    triple[el] = triple.get(el, 0) + 1
+    if ok == 0:
+        return {}, 0
+    all_ids = set(owned) | set(captain) | set(triple)
+    eo_map = {
+        el: round((owned.get(el, 0) + captain.get(el, 0) + triple.get(el, 0)) / ok * 100, 1)
+        for el in all_ids
+    }
+    return eo_map, ok
 
 
 def _parse_ep(val):
@@ -312,9 +397,9 @@ FDR_FG   = {1:"#333",    2:"#333",    3:"#333",    4:"#fff",    5:"#fff"}
 
 def _fdr_strip_html(strip):
     """Render the next-5-GW difficulty strip: one small colored box per GW,
-    each with a title tooltip showing the opponent (CAPS = home, lowercase =
-    away). Also returns the data-sort value (sum of known FDRs, lower = easier
-    run of fixtures)."""
+    each with a custom data-tip tooltip (see the page's JS tooltip handler)
+    showing the opponent (CAPS = home, lowercase = away). Also returns the
+    data-sort value (sum of known FDRs, lower = easier run of fixtures)."""
     if not strip:
         return '<span class="chip muted">—</span>', ""
 
@@ -323,17 +408,27 @@ def _fdr_strip_html(strip):
     for slot in strip:
         fdr = slot["fdr"]
         if fdr is None:
-            boxes.append(f'<span class="fdr-box muted" title="GW{slot["gw"]}: BLANK">–</span>')
+            boxes.append(f'<span class="fdr-box muted" data-tip="GW{slot["gw"]}: BLANK">–</span>')
         else:
             known_fdrs.append(fdr)
             bg = FDR_BG.get(fdr, "#ddd")
             fg = FDR_FG.get(fdr, "#666")
             boxes.append(
                 f'<span class="fdr-box" style="background:{bg};color:{fg}" '
-                f'title="{slot["tooltip"]}">{fdr}</span>'
+                f'data-tip="GW{slot["gw"]}: {slot["tooltip"]}">{fdr}</span>'
             )
     sort_val = str(sum(known_fdrs)) if known_fdrs else ""
     return f'<div class="fdr-strip">{"".join(boxes)}</div>', sort_val
+
+
+def _points_tooltip(p):
+    """Return a data-tip string of this player's actual FPL points in each
+    GW of the stats window, for the tooltip on hovering their name."""
+    hist = sorted(p.get("element_history", []), key=lambda h: h["round"])
+    if not hist:
+        return "No minutes in stats window"
+    parts = [f"GW{h['round']}: {h['total_points']}pt{'s' if h['total_points'] != 1 else ''}" for h in hist]
+    return "Recent points — " + " · ".join(parts)
 
 
 def _safe_float(val, default=0.0):
@@ -355,29 +450,31 @@ def _avg_or_none(players_data, key, digits=1):
     return round(sum(vals) / len(vals), digits) if vals else None
 
 
-def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
-    window_games = gw_end - gw_start + 1
-    xp_unavailable = bool(players_data) and all(p.get("xp_next") is None for p in players_data)
-
-    # Build averages across all listed players
+def _build_metric_rows(players_data, rank_key, metric):
+    """Build the avg-row + per-player rows HTML for one metric's top-N list.
+    rank_key: 'rank_transfers' or 'rank_eo' — which rank number to display.
+    metric:   'transfers' or 'eo' — stamped on every <tr> as data-metric so
+              the page's JS can show/hide whole lists on toggle."""
     avgs = {
-        "price":      _avg(players_data, "price", 1),
-        "shots_pg":   _avg(players_data, "shots_pg", 1),
-        "sot_pg":     _avg(players_data, "sot_pg", 1),
-        "tob_pg":     _avg(players_data, "tob_pg", 1),
-        "form":       _avg(players_data, "form", 1),
-        "xGI_pg":     _avg(players_data, "xGI_pg", 2),
+        "price":        _avg(players_data, "price", 1),
+        "eo":           _avg(players_data, "eo", 1),
+        "shots_pg":     _avg(players_data, "shots_pg", 1),
+        "sot_pg":       _avg(players_data, "sot_pg", 1),
+        "tob_pg":       _avg(players_data, "tob_pg", 1),
+        "form":         _avg(players_data, "form", 1),
+        "xGI_pg":       _avg(players_data, "xGI_pg", 2),
         "transfers_in": round(sum(p["transfers_in"] for p in players_data) / len(players_data)) if players_data else 0,
-        "xp_next":    _avg_or_none(players_data, "xp_next", 1),
+        "xp_next":      _avg_or_none(players_data, "xp_next", 1),
     }
     avg_xp_display = "—" if avgs["xp_next"] is None else avgs["xp_next"]
 
-    avg_row = f"""
-    <tr class="avg-row" data-pos="AVG">
+    rows = f"""
+    <tr class="avg-row" data-pos="AVG" data-metric="{metric}">
       <td class="l rank">avg</td>
       <td class="l"><span class="player" style="color:#666">Top {len(players_data)} Avg</span></td>
       <td class="price">£{avgs['price']:.1f}m</td>
       <td class="green">+{avgs['transfers_in']:,}</td>
+      <td>{avgs['eo']}%</td>
       <td>—</td>
       <td>—</td>
       <td>—</td>
@@ -389,7 +486,6 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <td>{avg_xp_display}</td>
     </tr>"""
 
-    rows = avg_row
     for p in players_data:
         fix    = p.get("fixture_str", "—")
         fdr_html, fdr_sort = _fdr_strip_html(p.get("fdr_strip", []))
@@ -411,16 +507,19 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
             pills = "".join(f'<span class="bul {cls}">{txt}</span>' for cls, txt in bullets)
             pills_html = f'<div class="bullets">{pills}</div>'
 
+        points_tip = _points_tooltip(p)
+
         rows += f"""
-    <tr data-pos="{p['pos']}">
-      <td class="l rank">{p['rank']}</td>
+    <tr data-pos="{p['pos']}" data-metric="{metric}">
+      <td class="l rank">{p[rank_key]}</td>
       <td class="l">
-        <span class="player">{p['name']}</span><br>
+        <span class="player" data-tip="{points_tip}">{p['name']}</span><br>
         <span class="meta">{p['team']} · <span class="pos {pos_cls}">{p['pos']}</span></span>
         {pills_html}
       </td>
       <td class="price">£{p['price']:.1f}m</td>
       <td class="green">+{p['transfers_in']:,}</td>
+      <td>{p['eo']}%</td>
       <td>{fix_html}</td>
       <td data-sort="{fdr_sort}">{fdr_html}</td>
       <td>{apps_str}</td>
@@ -431,6 +530,20 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <td>{p['xGI_pg']}</td>
       <td>{xp_display}</td>
     </tr>"""
+
+    return rows
+
+
+def render_html(transfer_players, eo_players, next_gw_id, gw_start, gw_end, output_path,
+                 eo_sample_actual, eo_sample_requested):
+    window_games = gw_end - gw_start + 1
+    all_players = transfer_players + eo_players
+    xp_unavailable = bool(all_players) and all(p.get("xp_next") is None for p in all_players)
+
+    rows = (
+        _build_metric_rows(transfer_players, "rank_transfers", "transfers")
+        + _build_metric_rows(eo_players, "rank_eo", "eo")
+    )
 
     if gw_start == gw_end:
         window_str = f"GW{gw_start} only"
@@ -457,10 +570,10 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   h1   {{ color: #37003c; font-size: 22px; margin-bottom: 4px; }}
   p.sub {{ color: #666; font-size: 13px; margin-bottom: 16px; }}
   table {{ border-collapse: collapse; width: 100%; background: #fff;
-           box-shadow: 0 1px 4px rgba(0,0,0,.1); border-radius: 8px; overflow: hidden; }}
+           box-shadow: 0 1px 4px rgba(0,0,0,.1); border-radius: 8px; }}
   th   {{ background: #37003c; color: #fff; padding: 10px 12px;
           text-align: center; font-size: 12px; white-space: nowrap;
-          cursor: pointer; user-select: none; position: relative; }}
+          cursor: pointer; user-select: none; position: sticky; top: 0; z-index: 3; }}
   th.l {{ text-align: left; }}
   th:hover {{ background: #55006a; }}
   th.sort-asc  .sort-icon::after {{ content: " ▲"; font-size: 10px; }}
@@ -471,9 +584,10 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   td.l {{ text-align: left; }}
   tr:last-child td {{ border-bottom: none; }}
   tr:hover td {{ background: #fafafa; }}
-  tr.avg-row td {{ background: #f0eaf5; font-weight: 600; border-bottom: 2px solid #c9a8d4; }}
+  tr.avg-row td {{ background: #f0eaf5; font-weight: 600; border-bottom: 2px solid #c9a8d4;
+                    position: sticky; z-index: 2; }}
   tr.avg-row:hover td {{ background: #e8dff0; }}
-  tr.hidden {{ display: none; }}
+  tr.hidden, tr.paged-hidden {{ display: none; }}
   .rank  {{ color: #999; font-size: 11px; }}
   .player {{ font-weight: 600; color: #37003c; }}
   .meta  {{ font-size: 11px; color: #666; }}
@@ -491,8 +605,12 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   .fdr-strip {{ display: inline-flex; gap: 3px; }}
   .fdr-box {{ display: inline-flex; align-items: center; justify-content: center;
               width: 18px; height: 18px; border-radius: 3px; font-weight: 700;
-              font-size: 10px; cursor: default; }}
+              font-size: 10px; }}
   .fdr-box.muted {{ background: #eee; color: #aaa; }}
+  [data-tip] {{ cursor: help; }}
+  #custom-tip {{ position: fixed; z-index: 9999; background: #222; color: #fff; font-size: 11px;
+                 padding: 6px 9px; border-radius: 5px; pointer-events: none; max-width: 260px;
+                 line-height: 1.5; box-shadow: 0 2px 8px rgba(0,0,0,.25); display: none; }}
   .form   {{ font-weight: 700; }}
   .hi {{ color: #008000; }}
   .md {{ color: #cc8800; }}
@@ -517,17 +635,32 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   .early-season {{ background: #fef3c7; color: #92400e; border: 1px solid #f5d78e;
                     border-radius: 6px; padding: 10px 14px; font-size: 12.5px;
                     margin-bottom: 14px; }}
+  .metric-toggle {{ display: flex; gap: 8px; margin-bottom: 12px; }}
+  .metric-pill {{ padding: 6px 16px; font-size: 13px; }}
+  .pagination {{ display: flex; justify-content: center; align-items: center;
+                 gap: 6px; margin-top: 14px; flex-wrap: wrap; }}
+  .page-btn {{ padding: 5px 11px; border-radius: 6px; border: 1px solid #ddd; background: #fff;
+               font-size: 12px; cursor: pointer; color: #37003c; }}
+  .page-btn:hover {{ background: #f0eaf5; }}
+  .page-btn.active {{ background: #37003c; color: #fff; border-color: #37003c; }}
+  .page-btn:disabled {{ opacity: .4; cursor: default; }}
 </style>
 </head>
 <body>
-<h1>FPL GW{next_gw_id} — Most Transferred In</h1>
+<h1 id="page-title">FPL GW{next_gw_id} — Most Transferred In</h1>
 <p class="sub">
   Stats cover {window_str} ·
   Shots, SOT &amp; TOB: Premier League Opta API (actual per match) ·
   xGI: FPL/Opta (actual) ·
-  Form: FPL rolling last-5 average
+  Form: FPL rolling last-5 average ·
+  EO%: sampled from the top {eo_sample_actual} 'Overall' league managers ({eo_sample_requested} requested)
 </p>
 {early_season_banner}
+
+<div class="metric-toggle">
+  <span class="pill metric-pill active" data-title="FPL GW{next_gw_id} — Most Transferred In" onclick="setMetric('transfers', this)">Most Transferred In</span>
+  <span class="pill metric-pill" data-title="FPL GW{next_gw_id} — Highest Effective Ownership" onclick="setMetric('eo', this)">Highest Effective Ownership</span>
+</div>
 
 <div class="filters">
   <span class="filter-label">Position:</span>
@@ -536,7 +669,7 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
   <span class="pill" onclick="setFilter('DEF', this)">DEF</span>
   <span class="pill" onclick="setFilter('MID', this)">MID</span>
   <span class="pill" onclick="setFilter('FWD', this)">FWD</span>
-  <input class="search-box" id="search" type="text" placeholder="Search player…" oninput="applyFilters()">
+  <input class="search-box" id="search" type="text" placeholder="Search player…" oninput="render()">
 </div>
 
 <table id="main-table">
@@ -545,38 +678,66 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       <th class="l" onclick="sortTable(0)"><span class="sort-icon">#</span></th>
       <th class="l" onclick="sortTable(1)"><span class="sort-icon">Player</span></th>
       <th onclick="sortTable(2)"><span class="sort-icon">£</span></th>
-      <th onclick="sortTable(3)"><span class="sort-icon">Transfers ▲</span></th>
-      <th onclick="sortTable(4)"><span class="sort-icon">GW{next_gw_id} Fixture</span></th>
-      <th onclick="sortTable(5)"><span class="sort-icon">FDR<br><span style="font-weight:400;font-size:10px">Next 5 GWs</span></span></th>
-      <th onclick="sortTable(6)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">{window_str}</span></span></th>
-      <th onclick="sortTable(7)"><span class="sort-icon">Shots/G</span></th>
-      <th onclick="sortTable(8)"><span class="sort-icon">SOT/G</span></th>
-      <th onclick="sortTable(9)"><span class="sort-icon">TOB/G</span></th>
-      <th onclick="sortTable(10)"><span class="sort-icon">Form</span></th>
-      <th onclick="sortTable(11)"><span class="sort-icon">xGI/G</span></th>
-      <th onclick="sortTable(12)"><span class="sort-icon">xP*</span></th>
+      <th onclick="sortTable(3)"><span class="sort-icon">Transfers</span></th>
+      <th onclick="sortTable(4)"><span class="sort-icon">EO%</span></th>
+      <th onclick="sortTable(5)"><span class="sort-icon">GW{next_gw_id} Fixture</span></th>
+      <th onclick="sortTable(6)"><span class="sort-icon">FDR<br><span style="font-weight:400;font-size:10px">Next 5 GWs</span></span></th>
+      <th onclick="sortTable(7)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">{window_str}</span></span></th>
+      <th onclick="sortTable(8)"><span class="sort-icon">Shots/G</span></th>
+      <th onclick="sortTable(9)"><span class="sort-icon">SOT/G</span></th>
+      <th onclick="sortTable(10)"><span class="sort-icon">TOB/G</span></th>
+      <th onclick="sortTable(11)"><span class="sort-icon">Form</span></th>
+      <th onclick="sortTable(12)"><span class="sort-icon">xGI/G</span></th>
+      <th onclick="sortTable(13)"><span class="sort-icon">xP*</span></th>
     </tr>
   </thead>
   <tbody id="tbody">{rows}
   </tbody>
 </table>
+<div class="pagination" id="pagination"></div>
 <p class="footer">
   Sources: FPL API · Premier League Opta API ·
   TOB/G = Touches in Opposition Box per game (PL Opta API) ·
   xP* = {"unavailable this run (see console output)" if xp_unavailable else "FPL's own official next-GW point projection (ep_next)"} ·
+  EO% = Effective Ownership, approximated the way trackers like LiveFPL/FotPrem do: (managers owning + captaining + triple-captaining the player) ÷ sampled managers, from the top-ranked 'Overall' league entries for GW{gw_end} ·
   ⚠ = fewer than 3 appearances in window, small sample ·
-  FDR boxes = next 5 GWs, easiest→hardest; hover a box for the opponent (CAPS = home, lowercase = away)
+  FDR boxes = next 5 GWs, easiest→hardest; hover a box for the opponent (CAPS = home, lowercase = away) ·
+  Hover a player's name for their points in each GW of the stats window
 </p>
 
 <script>
-  var currentSort = {{col: -1, asc: true}};
+  var currentSort  = {{col: -1, asc: true}};
   var activeFilter = 'ALL';
+  var activeMetric = 'transfers';
+  var currentPage  = 1;
+  var PAGE_SIZE    = 10;
+
+  function setMetric(metric, el) {{
+    activeMetric = metric;
+    currentPage = 1;
+    currentSort = {{col: -1, asc: true}};
+    document.querySelectorAll('.metric-pill').forEach(function(p) {{ p.classList.remove('active'); }});
+    el.classList.add('active');
+    document.querySelectorAll('#main-table th').forEach(function(th) {{ th.classList.remove('sort-asc', 'sort-desc'); }});
+    var title = el.getAttribute('data-title');
+    if (title) document.getElementById('page-title').textContent = title;
+    render();
+    pinAvgRow();
+  }}
+
+  function setFilter(pos, el) {{
+    activeFilter = pos;
+    currentPage = 1;
+    document.querySelectorAll('.filters .pill').forEach(function(p) {{ p.classList.remove('active'); }});
+    el.classList.add('active');
+    render();
+  }}
 
   function sortTable(col) {{
-    var table = document.getElementById('main-table');
+    var table   = document.getElementById('main-table');
     var headers = table.querySelectorAll('th');
-    var tbody = document.getElementById('tbody');
-    var rows = Array.from(tbody.querySelectorAll('tr:not(.avg-row)'));
+    var tbody   = document.getElementById('tbody');
+    var rows    = Array.from(tbody.querySelectorAll('tr[data-metric="' + activeMetric + '"]:not(.avg-row)'));
 
     var asc = (currentSort.col === col) ? !currentSort.asc : true;
     currentSort = {{col: col, asc: asc}};
@@ -595,11 +756,12 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
       return asc ? cmp : -cmp;
     }});
 
-    var avgRow = tbody.querySelector('.avg-row');
+    var avgRow = tbody.querySelector('tr.avg-row[data-metric="' + activeMetric + '"]');
     rows.forEach(function(r) {{ tbody.appendChild(r); }});
-    if (avgRow) tbody.insertBefore(avgRow, tbody.firstChild);
+    if (avgRow) tbody.insertBefore(avgRow, rows[0] || null);
 
-    applyFilters();
+    currentPage = 1;
+    render();
   }}
 
   function getCellValue(row, col) {{
@@ -609,26 +771,98 @@ def render_html(players_data, next_gw_id, gw_start, gw_end, output_path):
     return (cell.innerText || cell.textContent).trim();
   }}
 
-  function setFilter(pos, el) {{
-    activeFilter = pos;
-    document.querySelectorAll('.pill').forEach(function(p) {{ p.classList.remove('active'); }});
-    el.classList.add('active');
-    applyFilters();
-  }}
-
-  function applyFilters() {{
+  function render() {{
     var query = document.getElementById('search').value.toLowerCase();
     var tbody = document.getElementById('tbody');
-    var rows = tbody.querySelectorAll('tr');
-    rows.forEach(function(row) {{
-      if (row.classList.contains('avg-row')) return;
+    var allRows = Array.from(tbody.querySelectorAll('tr'));
+    var visible = [];
+
+    allRows.forEach(function(row) {{
+      if (row.getAttribute('data-metric') !== activeMetric) {{
+        row.classList.add('hidden');
+        row.classList.remove('paged-hidden');
+        return;
+      }}
+      if (row.classList.contains('avg-row')) {{
+        row.classList.remove('hidden', 'paged-hidden');
+        return;
+      }}
       var pos = row.getAttribute('data-pos') || '';
       var text = (row.innerText || row.textContent).toLowerCase();
       var posMatch = (activeFilter === 'ALL' || pos === activeFilter);
       var searchMatch = !query || text.includes(query);
-      row.classList.toggle('hidden', !(posMatch && searchMatch));
+      var match = posMatch && searchMatch;
+      row.classList.toggle('hidden', !match);
+      if (match) visible.push(row);
     }});
+
+    var totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+    if (currentPage > totalPages) currentPage = totalPages;
+
+    visible.forEach(function(row, i) {{
+      var page = Math.floor(i / PAGE_SIZE) + 1;
+      row.classList.toggle('paged-hidden', page !== currentPage);
+    }});
+
+    renderPagination(totalPages, visible.length);
   }}
+
+  function renderPagination(totalPages, total) {{
+    var el = document.getElementById('pagination');
+    if (total <= PAGE_SIZE) {{ el.innerHTML = ''; return; }}
+    var html = '<button class="page-btn" ' + (currentPage === 1 ? 'disabled' : '') +
+               ' onclick="goToPage(' + (currentPage - 1) + ')">‹ Prev</button>';
+    for (var i = 1; i <= totalPages; i++) {{
+      html += '<button class="page-btn' + (i === currentPage ? ' active' : '') +
+              '" onclick="goToPage(' + i + ')">' + i + '</button>';
+    }}
+    html += '<button class="page-btn" ' + (currentPage === totalPages ? 'disabled' : '') +
+            ' onclick="goToPage(' + (currentPage + 1) + ')">Next ›</button>';
+    el.innerHTML = html;
+  }}
+
+  function goToPage(p) {{
+    currentPage = p;
+    render();
+  }}
+
+  function pinAvgRow() {{
+    var thead = document.querySelector('#main-table thead');
+    if (!thead) return;
+    var h = thead.offsetHeight;
+    document.querySelectorAll('tr.avg-row td').forEach(function(td) {{ td.style.top = h + 'px'; }});
+  }}
+
+  (function initTooltip() {{
+    var tip = document.createElement('div');
+    tip.id = 'custom-tip';
+    document.body.appendChild(tip);
+    document.addEventListener('mouseover', function(e) {{
+      var el = e.target.closest('[data-tip]');
+      if (!el) return;
+      tip.textContent = el.getAttribute('data-tip');
+      tip.style.display = 'block';
+    }});
+    document.addEventListener('mousemove', function(e) {{
+      if (tip.style.display !== 'block') return;
+      var x = e.clientX + 14, y = e.clientY + 14;
+      var maxX = window.innerWidth - tip.offsetWidth - 10;
+      var maxY = window.innerHeight - tip.offsetHeight - 10;
+      tip.style.left = Math.max(4, Math.min(x, maxX)) + 'px';
+      tip.style.top = Math.max(4, Math.min(y, maxY)) + 'px';
+    }});
+    document.addEventListener('mouseout', function(e) {{
+      var el = e.target.closest('[data-tip]');
+      if (!el) return;
+      if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+      tip.style.display = 'none';
+    }});
+  }})();
+
+  pinAvgRow();
+  render();
+  window.addEventListener('load', pinAvgRow);
+  window.addEventListener('resize', pinAvgRow);
 </script>
 </body>
 </html>"""
@@ -659,8 +893,11 @@ PLAYER_PL_CONFIG = {
 
 def main():
     parser = argparse.ArgumentParser(description="Generate FPL transfer targets HTML table.")
-    parser.add_argument("--top", type=int, default=15, help="Number of players to include (default 15)")
+    parser.add_argument("--top", type=int, default=25, help="Number of players per list (default 25)")
     parser.add_argument("--out", type=str, default=None, help="Output filename (default fpl_gw<N>.html)")
+    parser.add_argument("--eo-sample", type=int, default=300,
+                         help="Managers sampled from FPL's 'Overall' league to estimate "
+                              "Effective Ownership (default 300; higher = slower but more accurate)")
     args = parser.parse_args()
 
     print("Fetching FPL bootstrap data…")
@@ -676,8 +913,30 @@ def main():
 
     output_file = args.out or f"fpl_gw{next_gw}.html"
 
-    print(f"Fetching top {args.top} transferred-in players…")
-    players = top_transferred_in(elements, teams_by_id, args.top)
+    print(f"Sampling top {args.eo_sample} 'Overall' league managers for Effective Ownership…")
+    eo_map, eo_sample_actual = fetch_eo_map(current_gw, args.eo_sample)
+    print(f"  EO computed from {eo_sample_actual}/{args.eo_sample} managers (GW{current_gw} picks)")
+
+    print(f"Selecting top {args.top} by transfers-in and top {args.top} by Effective Ownership…")
+    transfer_els = top_n_elements(elements, args.top, lambda x: x.get("transfers_in_event", 0))
+    eo_els       = top_n_elements(elements, args.top, lambda x: eo_map.get(x["id"], 0.0))
+
+    players_by_id = {}
+    for el in transfer_els + eo_els:
+        if el["id"] not in players_by_id:
+            players_by_id[el["id"]] = build_player_record(el, teams_by_id, eo_map)
+
+    transfer_players = [players_by_id[el["id"]] for el in transfer_els]
+    eo_players       = [players_by_id[el["id"]] for el in eo_els]
+    for i, p in enumerate(transfer_players):
+        p["rank_transfers"] = i + 1
+    for i, p in enumerate(eo_players):
+        p["rank_eo"] = i + 1
+
+    players = list(players_by_id.values())  # unique union — enriched once, shared by both lists
+    overlap = len(transfer_players) + len(eo_players) - len(players)
+    print(f"  {len(players)} unique players ({overlap} appear in both lists)")
+
     n_with_xp = sum(1 for p in players if p["xp_next"] is not None)
     print(f"  xP* (FPL's own ep_next): {n_with_xp}/{len(players)} players have a projection")
 
@@ -767,7 +1026,6 @@ def main():
             p["shots_pg"]  = 0.0
             p["sot_pg"]    = 0.0
             print(f"  [{i+1}/{len(players)}] {p['name']}: ⚠ no PL ID found", file=sys.stderr)
-        p["rank"] = i + 1
         time.sleep(0.3)
 
     print("Generating player insight bullets…")
@@ -777,20 +1035,26 @@ def main():
             print(f"  {p['name']}: {[t for _, t in p['bullets']]}")
 
     print(f"Rendering HTML → {output_file}…")
-    render_html(players, next_gw, gw_start, gw_end, output_file)
+    render_html(transfer_players, eo_players, next_gw, gw_start, gw_end, output_file,
+                eo_sample_actual, args.eo_sample)
 
-    # Print summary table to stdout
-    print()
-    print(f"{'#':<3} {'Player':<14} {'Apps':>4} {'Sh/G':>5} {'SOT/G':>6} {'TOB/G':>6} {'Form':>6} {'xGI/G':>7} {'xP*':>5}  Fixture (FDR)")
-    print("-" * 86)
-    for p in players:
-        games = p.get("fpl_games", 0)
-        apps = f"{games}{'⚠' if games < 3 else ''}"
-        fix  = p.get("fixture_str", "—")
-        fdr  = str(p.get("fdr")) if p.get("fdr") is not None else "—"
-        xp   = "—" if p.get("xp_next") is None else p["xp_next"]
-        print(f"{p['rank']:<3} {p['name']:<14} {apps:>4} {p['shots_pg']:>5} {p['sot_pg']:>6} "
-              f"{p['tob_pg']:>6} {p['form']:>6} {p['xGI_pg']:>7} {xp:>5}  {fix} ({fdr})")
+    # Print summary tables to stdout
+    def _print_summary(title, players_data, rank_key):
+        print()
+        print(title)
+        print(f"{'#':<3} {'Player':<14} {'EO%':>6} {'Apps':>4} {'Sh/G':>5} {'SOT/G':>6} {'TOB/G':>6} {'Form':>6} {'xGI/G':>7} {'xP*':>5}  Fixture (FDR)")
+        print("-" * 96)
+        for p in players_data:
+            games = p.get("fpl_games", 0)
+            apps = f"{games}{'⚠' if games < 3 else ''}"
+            fix  = p.get("fixture_str", "—")
+            fdr  = str(p.get("fdr")) if p.get("fdr") is not None else "—"
+            xp   = "—" if p.get("xp_next") is None else p["xp_next"]
+            print(f"{p[rank_key]:<3} {p['name']:<14} {p['eo']:>5.1f}% {apps:>4} {p['shots_pg']:>5} {p['sot_pg']:>6} "
+                  f"{p['tob_pg']:>6} {p['form']:>6} {p['xGI_pg']:>7} {xp:>5}  {fix} ({fdr})")
+
+    _print_summary("Top by Transfers In:", transfer_players, "rank_transfers")
+    _print_summary("Top by Effective Ownership:", eo_players, "rank_eo")
 
 
 if __name__ == "__main__":
