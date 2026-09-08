@@ -1,12 +1,15 @@
 # FPL Stats
 
-Generates an interactive HTML table of the top transferred-in players each gameweek, with stats pulled from the last 5 gameweeks.
+Generates an interactive HTML page with **two top-25 leaderboards** each gameweek — most
+transferred-in, and highest Effective Ownership — with stats pulled from the last 5 gameweeks.
 
 ## Output columns
 
 | Column | Source | Notes |
 |--------|--------|-------|
-| Transfers ▲ | FPL API | Transfers in during the current GW deadline window |
+| Chance (Rise/Fall) | FPL API | FPL's own official price-change projection (`price_change_percent`); ▲ = trending toward a rise, ▼ = trending toward a fall; hover for the 3-day outlook |
+| Transfers | FPL API | Transfers in during the current GW deadline window |
+| EO% | Sampled from FPL API | Effective Ownership — see **Effective Ownership** below |
 | GW Fixture | FPL API | Next gameweek opponent and venue (H/A) |
 | FDR | FPL API | Next 5 GWs' fixture difficulty, 1 (easiest) → 5 (hardest); hover a box for the opponent (CAPS = home, lowercase = away) |
 | Apps | FPL API | Appearances with >0 minutes in the stats window |
@@ -19,7 +22,8 @@ Generates an interactive HTML table of the top transferred-in players each gamew
 
 Shots/G, SOT/G and TOB/G all come from a single per-player PL Opta API call — no extra requests
 per stat. "Stats window" is normally the last 5 gameweeks, but see **New season setup** below for
-why it's smaller early in a season.
+why it's smaller early in a season. Hovering a player's name shows their actual points in each GW
+of the stats window.
 
 Each player also shows up to **3 insight pills** beneath their name — auto-generated from live data:
 - 🔵 **DGW** — double gameweek detected (team has 2 fixtures)
@@ -27,12 +31,32 @@ Each player also shows up to **3 insight pills** beneath their name — auto-gen
 - 🟢 **Goals / assists / clean sheets / hauls** — from the stats window
 - ⬜ **Price rising** — cost increased this GW
 
-The table also shows a pinned **averages row** across all listed players, and all columns are **sortable** (click any header). A **position filter** (GKP / DEF / MID / FWD) and **player search** are available above the table.
+The page has a **toggle** between the two top-25 lists (Most Transferred In / Highest Effective
+Ownership) — these are genuinely different player sets, not just a re-sort. Each list has its own
+pinned **averages row** (frozen under the header while scrolling), **pagination** (10 rows/page),
+and all columns are **sortable** (click any header). A **position filter** (GKP / DEF / MID / FWD)
+and **player search** are available above the table.
+
+## Effective Ownership (EO)
+
+FPL's public API doesn't expose captaincy data directly, so EO is estimated the same way trackers
+like LiveFPL/FotPrem do: sample the picks of the top-ranked managers in FPL's global "Overall"
+classic league (id 314) for the current (already-locked) gameweek, and tally:
+
+```
+EO% = (managers who own the player + who captained them + who triple-captained them)
+      ÷ sampled managers × 100
+```
+
+A pick's `multiplier` is 2 for a normal captain and 3 for a triple captain, so no separate chip
+lookup is needed. Accuracy scales with sample size — see `--eo-sample` below — at the cost of
+runtime (~10-15s per 300 managers sampled, fetched concurrently).
 
 ## Usage
 
-No API keys, third-party dependencies, or browser automation required — uses only the Python
-standard library to call the FPL and Premier League Opta JSON APIs directly.
+No API keys or third-party dependencies required — uses only the Python standard library
+(`urllib`, `concurrent.futures`) to call the FPL and Premier League Opta JSON APIs directly. No
+browser automation or page scraping.
 
 ```bash
 python3 fpl_table.py
@@ -43,8 +67,10 @@ This auto-detects the current and next gameweek from the FPL API and writes `fpl
 ### Options
 
 ```
---top N      Number of players to include (default: 15)
---out FILE   Output filename (default: fpl_gw<N>.html)
+--top N          Number of players per list (default: 25)
+--out FILE       Output filename (default: fpl_gw<N>.html)
+--eo-sample N    Managers sampled from FPL's 'Overall' league for Effective Ownership
+                 (default: 300; higher = slower but more accurate)
 ```
 
 Examples:
@@ -52,6 +78,7 @@ Examples:
 ```bash
 python3 fpl_table.py --top 20
 python3 fpl_table.py --out my_table.html
+python3 fpl_table.py --eo-sample 500
 ```
 
 ## New season setup

@@ -91,6 +91,8 @@ def build_player_record(el, teams_by_id, eo_map):
         "cost_change_event":           el.get("cost_change_event", 0),
         "chance_of_playing_next_round":el.get("chance_of_playing_next_round"),
         "xp_next":                     _parse_ep(el.get("ep_next")),
+        "price_change_pct":            _parse_ep(el.get("price_change_percent")) or 0.0,
+        "price_change_projections":    el.get("price_change_projections") or [],
     }
 
 
@@ -431,6 +433,39 @@ def _points_tooltip(p):
     return "Recent points — " + " · ".join(parts)
 
 
+def _price_change_tooltip(p):
+    """Build a data-tip string from FPL's own 3-day price-change projection
+    (price_change_projections: [{offset, projected_percent, likelihood}])."""
+    proj = p.get("price_change_projections") or []
+    if not proj:
+        return "No price-change projection available"
+    day_labels = {0: "Today", 1: "Tomorrow", 2: "In 2 days"}
+    parts = []
+    for slot in proj[:3]:
+        try:
+            val = float(slot.get("projected_percent", 0))
+        except (TypeError, ValueError):
+            val = 0.0
+        symbol = "▲" if val > 0 else ("▼" if val < 0 else "–")
+        label = day_labels.get(slot.get("offset"), f"+{slot.get('offset')}d")
+        parts.append(f"{label}: {symbol} {abs(val):.0f}%")
+    return "Price change (FPL's own projection) — " + " · ".join(parts)
+
+
+def _price_change_cell(p):
+    """Render the Chance-to-rise/fall cell: FPL's own price_change_percent
+    (today's progress toward the next threshold; +ve = trending to rise,
+    -ve = trending to fall). Returns (html, sort_value)."""
+    pct = p.get("price_change_pct") or 0.0
+    tip = _price_change_tooltip(p)
+    if abs(pct) < 1:
+        return f'<span class="chip muted" data-tip="{tip}">–</span>', 0.0
+    direction = "rise" if pct > 0 else "fall"
+    arrow = "▲" if pct > 0 else "▼"
+    html = f'<span class="chance-pill {direction}" data-tip="{tip}">{arrow} {abs(pct):.0f}%</span>'
+    return html, pct
+
+
 def _safe_float(val, default=0.0):
     try:
         return float(val)
@@ -456,23 +491,27 @@ def _build_metric_rows(players_data, rank_key, metric):
     metric:   'transfers' or 'eo' — stamped on every <tr> as data-metric so
               the page's JS can show/hide whole lists on toggle."""
     avgs = {
-        "price":        _avg(players_data, "price", 1),
-        "eo":           _avg(players_data, "eo", 1),
-        "shots_pg":     _avg(players_data, "shots_pg", 1),
-        "sot_pg":       _avg(players_data, "sot_pg", 1),
-        "tob_pg":       _avg(players_data, "tob_pg", 1),
-        "form":         _avg(players_data, "form", 1),
-        "xGI_pg":       _avg(players_data, "xGI_pg", 2),
-        "transfers_in": round(sum(p["transfers_in"] for p in players_data) / len(players_data)) if players_data else 0,
-        "xp_next":      _avg_or_none(players_data, "xp_next", 1),
+        "price":            _avg(players_data, "price", 1),
+        "eo":               _avg(players_data, "eo", 1),
+        "shots_pg":         _avg(players_data, "shots_pg", 1),
+        "sot_pg":           _avg(players_data, "sot_pg", 1),
+        "tob_pg":           _avg(players_data, "tob_pg", 1),
+        "form":             _avg(players_data, "form", 1),
+        "xGI_pg":           _avg(players_data, "xGI_pg", 2),
+        "transfers_in":     round(sum(p["transfers_in"] for p in players_data) / len(players_data)) if players_data else 0,
+        "xp_next":          _avg_or_none(players_data, "xp_next", 1),
+        "price_change_pct": _avg(players_data, "price_change_pct", 0),
     }
     avg_xp_display = "—" if avgs["xp_next"] is None else avgs["xp_next"]
+    avg_pc = avgs["price_change_pct"]
+    avg_pc_display = "–" if abs(avg_pc) < 1 else f"{avg_pc:+.0f}%"
 
     rows = f"""
     <tr class="avg-row" data-pos="AVG" data-metric="{metric}">
       <td class="l rank">avg</td>
       <td class="l"><span class="player" style="color:#666">Top {len(players_data)} Avg</span></td>
       <td class="price">£{avgs['price']:.1f}m</td>
+      <td>{avg_pc_display}</td>
       <td class="green">+{avgs['transfers_in']:,}</td>
       <td>{avgs['eo']}%</td>
       <td>—</td>
@@ -508,6 +547,7 @@ def _build_metric_rows(players_data, rank_key, metric):
             pills_html = f'<div class="bullets">{pills}</div>'
 
         points_tip = _points_tooltip(p)
+        chance_html, chance_sort = _price_change_cell(p)
 
         rows += f"""
     <tr data-pos="{p['pos']}" data-metric="{metric}">
@@ -518,6 +558,7 @@ def _build_metric_rows(players_data, rank_key, metric):
         {pills_html}
       </td>
       <td class="price">£{p['price']:.1f}m</td>
+      <td data-sort="{chance_sort}">{chance_html}</td>
       <td class="green">+{p['transfers_in']:,}</td>
       <td>{p['eo']}%</td>
       <td>{fix_html}</td>
@@ -632,6 +673,10 @@ def render_html(transfer_players, eo_players, next_gw_id, gw_start, gw_end, outp
   .bul-warn {{ background: #fef3c7; color: #92400e; }}
   .bul-good {{ background: #dcfce7; color: #166534; }}
   .bul-info {{ background: #f3f4f6; color: #374151; }}
+  .chance-pill {{ display: inline-flex; align-items: center; gap: 2px; padding: 3px 8px;
+                  border-radius: 4px; font-weight: 700; font-size: 11px; }}
+  .chance-pill.rise {{ background: #dcfce7; color: #166534; }}
+  .chance-pill.fall {{ background: #fee2e2; color: #b91c1c; }}
   .early-season {{ background: #fef3c7; color: #92400e; border: 1px solid #f5d78e;
                     border-radius: 6px; padding: 10px 14px; font-size: 12.5px;
                     margin-bottom: 14px; }}
@@ -678,17 +723,18 @@ def render_html(transfer_players, eo_players, next_gw_id, gw_start, gw_end, outp
       <th class="l" onclick="sortTable(0)"><span class="sort-icon">#</span></th>
       <th class="l" onclick="sortTable(1)"><span class="sort-icon">Player</span></th>
       <th onclick="sortTable(2)"><span class="sort-icon">£</span></th>
-      <th onclick="sortTable(3)"><span class="sort-icon">Transfers</span></th>
-      <th onclick="sortTable(4)"><span class="sort-icon">EO%</span></th>
-      <th onclick="sortTable(5)"><span class="sort-icon">GW{next_gw_id} Fixture</span></th>
-      <th onclick="sortTable(6)"><span class="sort-icon">FDR<br><span style="font-weight:400;font-size:10px">Next 5 GWs</span></span></th>
-      <th onclick="sortTable(7)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">{window_str}</span></span></th>
-      <th onclick="sortTable(8)"><span class="sort-icon">Shots/G</span></th>
-      <th onclick="sortTable(9)"><span class="sort-icon">SOT/G</span></th>
-      <th onclick="sortTable(10)"><span class="sort-icon">TOB/G</span></th>
-      <th onclick="sortTable(11)"><span class="sort-icon">Form</span></th>
-      <th onclick="sortTable(12)"><span class="sort-icon">xGI/G</span></th>
-      <th onclick="sortTable(13)"><span class="sort-icon">xP*</span></th>
+      <th onclick="sortTable(3)"><span class="sort-icon">Chance<br><span style="font-weight:400;font-size:10px">Rise/Fall</span></span></th>
+      <th onclick="sortTable(4)"><span class="sort-icon">Transfers</span></th>
+      <th onclick="sortTable(5)"><span class="sort-icon">EO%</span></th>
+      <th onclick="sortTable(6)"><span class="sort-icon">GW{next_gw_id} Fixture</span></th>
+      <th onclick="sortTable(7)"><span class="sort-icon">FDR<br><span style="font-weight:400;font-size:10px">Next 5 GWs</span></span></th>
+      <th onclick="sortTable(8)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">{window_str}</span></span></th>
+      <th onclick="sortTable(9)"><span class="sort-icon">Shots/G</span></th>
+      <th onclick="sortTable(10)"><span class="sort-icon">SOT/G</span></th>
+      <th onclick="sortTable(11)"><span class="sort-icon">TOB/G</span></th>
+      <th onclick="sortTable(12)"><span class="sort-icon">Form</span></th>
+      <th onclick="sortTable(13)"><span class="sort-icon">xGI/G</span></th>
+      <th onclick="sortTable(14)"><span class="sort-icon">xP*</span></th>
     </tr>
   </thead>
   <tbody id="tbody">{rows}
@@ -699,6 +745,7 @@ def render_html(transfer_players, eo_players, next_gw_id, gw_start, gw_end, outp
   Sources: FPL API · Premier League Opta API ·
   TOB/G = Touches in Opposition Box per game (PL Opta API) ·
   xP* = {"unavailable this run (see console output)" if xp_unavailable else "FPL's own official next-GW point projection (ep_next)"} ·
+  Chance = FPL's own price-change projection (price_change_percent): ▲ = trending toward a rise, ▼ = trending toward a fall; hover for the 3-day outlook ·
   EO% = Effective Ownership, approximated the way trackers like LiveFPL/FotPrem do: (managers owning + captaining + triple-captaining the player) ÷ sampled managers, from the top-ranked 'Overall' league entries for GW{gw_end} ·
   ⚠ = fewer than 3 appearances in window, small sample ·
   FDR boxes = next 5 GWs, easiest→hardest; hover a box for the opponent (CAPS = home, lowercase = away) ·
