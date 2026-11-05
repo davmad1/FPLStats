@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FPL GW9 Transfer Targets</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+         padding: 24px; background: #f5f5f5; }
+  h1   { color: #37003c; font-size: 22px; margin-bottom: 4px; }
+  p.sub { color: #666; font-size: 13px; margin-bottom: 16px; }
+  table { border-collapse: collapse; width: 100%; background: #fff;
+           box-shadow: 0 1px 4px rgba(0,0,0,.1); border-radius: 8px; }
+  th   { background: #37003c; color: #fff; padding: 10px 12px;
+          text-align: center; font-size: 12px; white-space: nowrap;
+          cursor: pointer; user-select: none; position: sticky; top: 0; z-index: 3; }
+  th.l { text-align: left; }
+  th:hover { background: #55006a; }
+  th.sort-asc  .sort-icon::after { content: " ▲"; font-size: 10px; }
+  th.sort-desc .sort-icon::after { content: " ▼"; font-size: 10px; }
+  th:not(.sort-asc):not(.sort-desc) .sort-icon::after { content: " ⇅"; font-size: 9px; opacity: 0.4; }
+  td   { padding: 9px 12px; border-bottom: 1px solid #f0f0f0;
+          font-size: 13px; text-align: center; white-space: nowrap; }
+  td.l { text-align: left; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #fafafa; }
+  tr.avg-row td { background: #f0eaf5; font-weight: 600; border-bottom: 2px solid #c9a8d4;
+                    position: sticky; z-index: 2; }
+  tr.avg-row:hover td { background: #e8dff0; }
+  tr.hidden, tr.paged-hidden { display: none; }
+  .rank  { color: #999; font-size: 11px; }
+  .player { font-weight: 600; color: #37003c; }
+  .meta  { font-size: 11px; color: #666; }
+  .pos   { display: inline-block; padding: 1px 5px; border-radius: 3px;
+            font-size: 10px; font-weight: 700; }
+  .FWD { background: #e8fce8; color: #1a7a1a; }
+  .MID { background: #e8f0ff; color: #1a3ab8; }
+  .DEF { background: #fff0e8; color: #b85a1a; }
+  .GKP { background: #fffbe8; color: #7a6000; }
+  .green  { font-weight: 600; color: #00a859; }
+  .price  { color: #666; font-size: 12px; }
+  .chip   { display: inline-block; padding: 3px 8px; border-radius: 4px;
+             font-weight: 700; font-size: 12px; }
+  .muted  { background: #ddd; color: #666; }
+  .fdr-strip { display: inline-flex; gap: 3px; }
+  .fdr-box { display: inline-flex; align-items: center; justify-content: center;
+              width: 18px; height: 18px; border-radius: 3px; font-weight: 700;
+              font-size: 10px; }
+  .fdr-box.muted { background: #eee; color: #aaa; }
+  [data-tip] { cursor: help; }
+  #custom-tip { position: fixed; z-index: 9999; background: #222; color: #fff; font-size: 11px;
+                 padding: 6px 9px; border-radius: 5px; pointer-events: none; max-width: 260px;
+                 line-height: 1.5; box-shadow: 0 2px 8px rgba(0,0,0,.25); display: none; }
+  .form   { font-weight: 700; }
+  .hi { color: #008000; }
+  .md { color: #cc8800; }
+  .lo { color: #cc0000; }
+  p.footer { color: #999; font-size: 11px; margin-top: 10px; }
+  .filters { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .filter-label { font-size: 12px; color: #666; font-weight: 600; }
+  .pill { display: inline-block; padding: 4px 12px; border-radius: 20px;
+           font-size: 12px; font-weight: 600; cursor: pointer; border: 2px solid transparent;
+           background: #e0e0e0; color: #555; transition: all 0.15s; }
+  .pill:hover { background: #c9a8d4; color: #37003c; }
+  .pill.active { background: #37003c; color: #fff; border-color: #37003c; }
+  .search-box { padding: 5px 10px; border: 1px solid #ccc; border-radius: 20px;
+                 font-size: 12px; outline: none; width: 160px; }
+  .search-box:focus { border-color: #37003c; }
+  .bullets { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 3px; }
+  .bul  { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 3px; white-space: nowrap; }
+  .bul-dgw  { background: #dbeafe; color: #1e40af; }
+  .bul-warn { background: #fef3c7; color: #92400e; }
+  .bul-good { background: #dcfce7; color: #166534; }
+  .bul-info { background: #f3f4f6; color: #374151; }
+  .chance-pill { display: inline-flex; align-items: center; gap: 2px; padding: 3px 8px;
+                  border-radius: 4px; font-weight: 700; font-size: 11px; }
+  .chance-pill.rise { background: #dcfce7; color: #166534; }
+  .chance-pill.fall { background: #fee2e2; color: #b91c1c; }
+  .early-season { background: #fef3c7; color: #92400e; border: 1px solid #f5d78e;
+                    border-radius: 6px; padding: 10px 14px; font-size: 12.5px;
+                    margin-bottom: 14px; }
+  .metric-toggle { display: flex; gap: 8px; margin-bottom: 12px; }
+  .metric-pill { padding: 6px 16px; font-size: 13px; }
+  .pagination { display: flex; justify-content: center; align-items: center;
+                 gap: 6px; margin-top: 14px; flex-wrap: wrap; }
+  .page-btn { padding: 5px 11px; border-radius: 6px; border: 1px solid #ddd; background: #fff;
+               font-size: 12px; cursor: pointer; color: #37003c; }
+  .page-btn:hover { background: #f0eaf5; }
+  .page-btn.active { background: #37003c; color: #fff; border-color: #37003c; }
+  .page-btn:disabled { opacity: .4; cursor: default; }
+</style>
+</head>
+<body>
+<h1 id="page-title">FPL GW9 — Most Transferred In</h1>
+<p class="sub">
+  Stats cover GW4–8 ·
+  Shots, SOT &amp; TOB: Premier League Opta API (actual per match) ·
+  xGI: FPL/Opta (actual) ·
+  Form: FPL rolling last-5 average ·
+  EO%: sampled from the top 300 'Overall' league managers (300 requested)
+</p>
+
+
+<div class="metric-toggle">
+  <span class="pill metric-pill active" data-title="FPL GW9 — Most Transferred In" onclick="setMetric('transfers', this)">Most Transferred In</span>
+  <span class="pill metric-pill" data-title="FPL GW9 — Highest Effective Ownership" onclick="setMetric('eo', this)">Highest Effective Ownership</span>
+</div>
+
+<div class="filters">
+  <span class="filter-label">Position:</span>
+  <span class="pill active" onclick="setFilter('ALL', this)">All</span>
+  <span class="pill" onclick="setFilter('GKP', this)">GKP</span>
+  <span class="pill" onclick="setFilter('DEF', this)">DEF</span>
+  <span class="pill" onclick="setFilter('MID', this)">MID</span>
+  <span class="pill" onclick="setFilter('FWD', this)">FWD</span>
+  <input class="search-box" id="search" type="text" placeholder="Search player…" oninput="render()">
+</div>
+
+<table id="main-table">
+  <thead>
+    <tr>
+      <th class="l" onclick="sortTable(0)"><span class="sort-icon">#</span></th>
+      <th class="l" onclick="sortTable(1)"><span class="sort-icon">Player</span></th>
+      <th onclick="sortTable(2)"><span class="sort-icon">£</span></th>
+      <th onclick="sortTable(3)"><span class="sort-icon">Chance<br><span style="font-weight:400;font-size:10px">Rise/Fall</span></span></th>
+      <th onclick="sortTable(4)"><span class="sort-icon">Transfers</span></th>
+      <th onclick="sortTable(5)"><span class="sort-icon">EO%</span></th>
+      <th onclick="sortTable(6)"><span class="sort-icon">GW9 Fixture</span></th>
+      <th onclick="sortTable(7)"><span class="sort-icon">FDR<br><span style="font-weight:400;font-size:10px">Next 5 GWs</span></span></th>
+      <th onclick="sortTable(8)"><span class="sort-icon">Apps<br><span style="font-weight:400;font-size:10px">GW4–8</span></span></th>
+      <th onclick="sortTable(9)"><span class="sort-icon">Shots/G</span></th>
+      <th onclick="sortTable(10)"><span class="sort-icon">SOT/G</span></th>
+      <th onclick="sortTable(11)"><span class="sort-icon">TOB/G</span></th>
+      <th onclick="sortTable(12)"><span class="sort-icon">Form</span></th>
+      <th onclick="sortTable(13)"><span class="sort-icon">xGI/G</span></th>
+      <th onclick="sortTable(14)"><span class="sort-icon">xP*</span></th>
+    </tr>
+  </thead>
+  <tbody id="tbody">
+    <tr class="avg-row" data-pos="AVG" data-metric="transfers">
+      <td class="l rank">avg</td>
+      <td class="l"><span class="player" style="color:#666">Top 25 Avg</span></td>
+      <td class="price">£7.0m</td>
+      <td>+38%</td>
+      <td class="green">+240,637</td>
+      <td>33.7%</td>
+      <td>—</td>
+      <td>—</td>
+      <td>—</td>
+      <td>1.9</td>
+      <td>0.7</td>
+      <td>3.5</td>
+      <td><span class="form">5.8</span></td>
+      <td>0.33</td>
+      <td>5.8</td>
+    </tr>
+    <tr data-pos="FWD" data-metric="transfers">
+      <td class="l rank">1</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 0pts · GW5: 6pts · GW6: 9pts · GW7: 2pts · GW8: 13pts">N.Jackson</span><br>
+        <span class="meta">AVL · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">4 goals in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.2m this GW</span></div>
+      </td>
+      <td class="price">£6.8m</td>
+      <td data-sort="143.4"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 208% · Tomorrow: ▲ 374% · In 2 days: ▲ 540%">▲ 143%</span></td>
+      <td class="green">+1,345,760</td>
+      <td>4.3%</td>
+      <td>FUL (H)</td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW9: FUL">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW10: mun">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: SUN">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW12: ips">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: EVE">3</span></div></td>
+      <td>5</td>
+      <td>3.4</td>
+      <td>1.4</td>
+      <td>5.8</td>
+      <td><span class="form hi">8.0</span></td>
+      <td>0.38</td>
+      <td>8.0</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">2</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 8pts · GW5: 2pts · GW6: 1pt · GW7: 10pts · GW8: 10pts">Tavernier</span><br>
+        <span class="meta">BOU · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">3 goals in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.2m this GW</span></div>
+      </td>
+      <td class="price">£6.4m</td>
+      <td data-sort="95.8"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 130% · Tomorrow: ▲ 216% · In 2 days: ▲ 302%">▲ 96%</span></td>
+      <td class="green">+892,364</td>
+      <td>55.3%</td>
+      <td>LEE (H)</td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: LEE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: ips">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: NFO">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: ful">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: BHA">3</span></div></td>
+      <td>5</td>
+      <td>1.6</td>
+      <td>1.2</td>
+      <td>3.2</td>
+      <td><span class="form md">7.0</span></td>
+      <td>0.62</td>
+      <td>7.0</td>
+    </tr>
+    <tr data-pos="FWD" data-metric="transfers">
+      <td class="l rank">3</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 5pts · GW5: 2pts · GW6: 7pts · GW7: 12pts · GW8: 6pts">Evanilson</span><br>
+        <span class="meta">BOU · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">3g 2a in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.2m this GW</span></div>
+      </td>
+      <td class="price">£6.3m</td>
+      <td data-sort="26.0"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 57% · Tomorrow: ▲ 136% · In 2 days: ▲ 215%">▲ 26%</span></td>
+      <td class="green">+561,097</td>
+      <td>3.7%</td>
+      <td>LEE (H)</td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: LEE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: ips">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: NFO">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: ful">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: BHA">3</span></div></td>
+      <td>5</td>
+      <td>3.0</td>
+      <td>1.0</td>
+      <td>4.4</td>
+      <td><span class="form hi">8.3</span></td>
+      <td>0.62</td>
+      <td>8.3</td>
+    </tr>
+    <tr data-pos="FWD" data-metric="transfers">
+      <td class="l rank">4</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 2pts · GW5: 8pts · GW7: 9pts · GW8: 9pts">Isak</span><br>
+        <span class="meta">LIV · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">3 goals in last 4</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£9.1m</td>
+      <td data-sort="45.5"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 64% · Tomorrow: ▲ 111% · In 2 days: ▲ 157%">▲ 46%</span></td>
+      <td class="green">+500,131</td>
+      <td>9.7%</td>
+      <td>ARS (H)</td>
+      <td data-sort="17"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: ARS">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: cry">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW11: MUN">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: eve">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: SUN">3</span></div></td>
+      <td>4</td>
+      <td>2.8</td>
+      <td>1.0</td>
+      <td>5.5</td>
+      <td><span class="form md">6.0</span></td>
+      <td>0.51</td>
+      <td>6.0</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="transfers">
+      <td class="l rank">5</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 6pts · GW5: 1pt · GW6: 4pts · GW7: 9pts · GW8: 14pts">Konsa</span><br>
+        <span class="meta">ARS · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 goal in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£4.7m</td>
+      <td data-sort="23.3"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 28% · Tomorrow: ▲ 41% · In 2 days: ▲ 54%">▲ 23%</span></td>
+      <td class="green">+258,597</td>
+      <td>83.3%</td>
+      <td>LIV (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: liv">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: HUL">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: new">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: MCI">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bre">3</span></div></td>
+      <td>5</td>
+      <td>0.6</td>
+      <td>0.2</td>
+      <td>1.6</td>
+      <td><span class="form hi">9.0</span></td>
+      <td>0.13</td>
+      <td>9.0</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="transfers">
+      <td class="l rank">6</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 9pts · GW5: 1pt · GW6: 2pts · GW7: 8pts · GW8: 17pts">Gabriel</span><br>
+        <span class="meta">ARS · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 goal in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£7.9m</td>
+      <td data-sort="108.4"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 122% · Tomorrow: ▲ 157% · In 2 days: ▲ 191%">▲ 108%</span></td>
+      <td class="green">+240,303</td>
+      <td>14.3%</td>
+      <td>LIV (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: liv">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: HUL">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: new">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: MCI">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bre">3</span></div></td>
+      <td>5</td>
+      <td>1.0</td>
+      <td>0.4</td>
+      <td>0.8</td>
+      <td><span class="form hi">9.0</span></td>
+      <td>0.24</td>
+      <td>9.0</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">7</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 1pt · GW5: 13pts · GW6: 5pts · GW7: 11pts · GW8: 1pt">Manzambi</span><br>
+        <span class="meta">AVL · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2g 2a in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£6.1m</td>
+      <td data-sort="11.8"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 20% · Tomorrow: ▲ 39% · In 2 days: ▲ 59%">▲ 12%</span></td>
+      <td class="green">+237,785</td>
+      <td>10.0%</td>
+      <td>FUL (H)</td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW9: FUL">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW10: mun">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: SUN">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW12: ips">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: EVE">3</span></div></td>
+      <td>5</td>
+      <td>3.0</td>
+      <td>0.8</td>
+      <td>3.6</td>
+      <td><span class="form md">5.7</span></td>
+      <td>0.41</td>
+      <td>5.7</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">8</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 8pts · GW5: 2pts · GW6: 9pts · GW7: 2pts · GW8: 1pt">Rogers</span><br>
+        <span class="meta">CHE · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2 goals in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£8.0m</td>
+      <td data-sort="98.0"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 109% · Tomorrow: ▲ 136% · In 2 days: ▲ 163%">▲ 98%</span></td>
+      <td class="green">+169,847</td>
+      <td>87.7%</td>
+      <td>MUN (H)</td>
+      <td data-sort="15"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: MUN">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: sun">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: LEE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW13: CRY">2</span></div></td>
+      <td>5</td>
+      <td>2.2</td>
+      <td>0.8</td>
+      <td>4.6</td>
+      <td><span class="form lo">4.0</span></td>
+      <td>0.24</td>
+      <td>4.0</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="transfers">
+      <td class="l rank">9</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 8pts · GW5: 6pts · GW6: 3pts · GW7: 4pts · GW8: 7pts">Van Hecke</span><br>
+        <span class="meta">TOT · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 goal in last 5</span></div>
+      </td>
+      <td class="price">£4.9m</td>
+      <td data-sort="65.0"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 86% · Tomorrow: ▲ 138% · In 2 days: ▲ 190%">▲ 65%</span></td>
+      <td class="green">+167,777</td>
+      <td>7.0%</td>
+      <td>CRY (H)</td>
+      <td data-sort="12"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW9: CRY">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: lee">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: IPS">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: sun">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW13: FUL">2</span></div></td>
+      <td>5</td>
+      <td>0.4</td>
+      <td>0.0</td>
+      <td>0.4</td>
+      <td><span class="form lo">4.7</span></td>
+      <td>0.19</td>
+      <td>4.7</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">10</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 1pt · GW5: 8pts · GW6: 10pts · GW8: 0pts">Cherki</span><br>
+        <span class="meta">MCI · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2 goals in last 4</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£8.0m</td>
+      <td data-sort="-17.7"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 30% · Tomorrow: ▼ 61% · In 2 days: ▼ 92%">▼ 18%</span></td>
+      <td class="green">+158,077</td>
+      <td>21.7%</td>
+      <td>BHA (H)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: BHA">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: FUL">2</span><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW12: ars">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: LEE">3</span></div></td>
+      <td>4</td>
+      <td>2.2</td>
+      <td>0.8</td>
+      <td>4.0</td>
+      <td><span class="form lo">3.3</span></td>
+      <td>0.38</td>
+      <td>3.3</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="transfers">
+      <td class="l rank">11</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 11pts · GW5: 6pts · GW6: 15pts · GW7: 6pts · GW8: 1pt">De Cuyper</span><br>
+        <span class="meta">BHA · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1g 1a in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£5.3m</td>
+      <td data-sort="77.8"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 85% · Tomorrow: ▲ 102% · In 2 days: ▲ 120%">▲ 78%</span></td>
+      <td class="green">+157,960</td>
+      <td>85.7%</td>
+      <td>MCI (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW9: mci">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: BRE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: hul">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: NEW">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bou">3</span></div></td>
+      <td>5</td>
+      <td>1.0</td>
+      <td>0.2</td>
+      <td>2.0</td>
+      <td><span class="form md">7.3</span></td>
+      <td>0.21</td>
+      <td>7.3</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">12</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 17pts · GW5: 14pts · GW6: 6pts · GW7: 5pts · GW8: 0pts">Groß</span><br>
+        <span class="meta">BHA · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2g 5a in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£6.2m</td>
+      <td data-sort="55.0"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 55% · Tomorrow: ▲ 56% · In 2 days: ▲ 57%">▲ 55%</span></td>
+      <td class="green">+138,916</td>
+      <td>87.0%</td>
+      <td>MCI (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW9: mci">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: BRE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: hul">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: NEW">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bou">3</span></div></td>
+      <td>5</td>
+      <td>1.4</td>
+      <td>0.4</td>
+      <td>2.6</td>
+      <td><span class="form lo">3.7</span></td>
+      <td>0.48</td>
+      <td>3.7</td>
+    </tr>
+    <tr data-pos="FWD" data-metric="transfers">
+      <td class="l rank">13</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 9pts · GW5: 6pts · GW6: 6pts · GW7: 13pts · GW8: 8pts">Haaland</span><br>
+        <span class="meta">MCI · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">6 goals in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£15.8m</td>
+      <td data-sort="5.9"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 8% · Tomorrow: ▲ 15% · In 2 days: ▲ 22%">▲ 6%</span></td>
+      <td class="green">+119,085</td>
+      <td>167.3%</td>
+      <td>BHA (H)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: BHA">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: FUL">2</span><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW12: ars">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: LEE">3</span></div></td>
+      <td>5</td>
+      <td>3.2</td>
+      <td>1.4</td>
+      <td>4.6</td>
+      <td><span class="form hi">9.0</span></td>
+      <td>0.78</td>
+      <td>9.0</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">14</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 2pts · GW5: 2pts · GW6: 5pts · GW7: 15pts · GW8: 3pts">Neto</span><br>
+        <span class="meta">CHE · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2g 1a in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£6.6m</td>
+      <td data-sort="17.6"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 20% · Tomorrow: ▲ 26% · In 2 days: ▲ 32%">▲ 18%</span></td>
+      <td class="green">+104,380</td>
+      <td>1.3%</td>
+      <td>MUN (H)</td>
+      <td data-sort="15"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: MUN">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: sun">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: LEE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW13: CRY">2</span></div></td>
+      <td>5</td>
+      <td>2.0</td>
+      <td>1.6</td>
+      <td>4.6</td>
+      <td><span class="form md">7.7</span></td>
+      <td>0.28</td>
+      <td>7.7</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="transfers">
+      <td class="l rank">15</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 8pts · GW5: 14pts · GW6: 3pts · GW7: 0pts · GW8: 2pts">Tarkowski</span><br>
+        <span class="meta">EVE · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 assist in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£6.2m</td>
+      <td data-sort="23.1"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 29% · Tomorrow: ▲ 44% · In 2 days: ▲ 60%">▲ 23%</span></td>
+      <td class="green">+98,681</td>
+      <td>12.3%</td>
+      <td>NEW (A)</td>
+      <td data-sort="15"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: new">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: COV">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: bre">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: LIV">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: avl">3</span></div></td>
+      <td>5</td>
+      <td>0.2</td>
+      <td>0.0</td>
+      <td>0.2</td>
+      <td><span class="form lo">1.7</span></td>
+      <td>0.02</td>
+      <td>1.7</td>
+    </tr>
+    <tr data-pos="GKP" data-metric="transfers">
+      <td class="l rank">16</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 14pts · GW5: 1pt · GW6: 3pts · GW7: 9pts · GW8: 7pts">Raya</span><br>
+        <span class="meta">ARS · <span class="pos GKP">GKP</span></span>
+        <div class="bullets"><span class="bul bul-good">3 clean sheets in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£6.2m</td>
+      <td data-sort="7.8"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 8% · Tomorrow: ▲ 7% · In 2 days: ▲ 7%">▲ 8%</span></td>
+      <td class="green">+96,963</td>
+      <td>73.7%</td>
+      <td>LIV (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: liv">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: HUL">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: new">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: MCI">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bre">3</span></div></td>
+      <td>5</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td><span class="form md">6.3</span></td>
+      <td>0.0</td>
+      <td>6.3</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">17</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW5: 1pt · GW6: 12pts · GW7: 6pts · GW8: 2pts">Doku</span><br>
+        <span class="meta">MCI · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">1g 2a in last 4</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£7.5m</td>
+      <td data-sort="64.4"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 69% · Tomorrow: ▲ 80% · In 2 days: ▲ 91%">▲ 64%</span></td>
+      <td class="green">+93,349</td>
+      <td>2.0%</td>
+      <td>BHA (H)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: BHA">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: FUL">2</span><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW12: ars">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: LEE">3</span></div></td>
+      <td>4</td>
+      <td>1.8</td>
+      <td>0.2</td>
+      <td>9.5</td>
+      <td><span class="form md">6.7</span></td>
+      <td>0.44</td>
+      <td>6.7</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">18</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 13pts · GW5: 4pts · GW6: 6pts · GW7: 2pts · GW8: 4pts">Belloumi</span><br>
+        <span class="meta">HUL · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">3g 1a in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£5.2m</td>
+      <td data-sort="90.9"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 98% · Tomorrow: ▲ 117% · In 2 days: ▲ 136%">▲ 91%</span></td>
+      <td class="green">+92,000</td>
+      <td>2.0%</td>
+      <td>IPS (H)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW9: IPS">2</span><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW10: ars">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: BHA">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: cry">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: NFO">3</span></div></td>
+      <td>5</td>
+      <td>3.4</td>
+      <td>1.0</td>
+      <td>5.0</td>
+      <td><span class="form lo">4.0</span></td>
+      <td>0.36</td>
+      <td>4.0</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="transfers">
+      <td class="l rank">19</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 2pts · GW5: 4pts · GW6: 2pts · GW7: 7pts · GW8: 11pts">Hill</span><br>
+        <span class="meta">BOU · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">2 clean sheets in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£5.5m</td>
+      <td data-sort="46.6"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 57% · Tomorrow: ▲ 83% · In 2 days: ▲ 110%">▲ 47%</span></td>
+      <td class="green">+87,350</td>
+      <td>0.0%</td>
+      <td>LEE (H)</td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: LEE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: ips">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: NFO">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: ful">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: BHA">3</span></div></td>
+      <td>5</td>
+      <td>0.4</td>
+      <td>0.0</td>
+      <td>0.8</td>
+      <td><span class="form md">6.7</span></td>
+      <td>0.04</td>
+      <td>6.7</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">20</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 2pts · GW5: 2pts · GW6: 8pts · GW7: 8pts · GW8: 2pts">Mbeumo</span><br>
+        <span class="meta">MUN · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2 goals in last 5</span></div>
+      </td>
+      <td class="price">£7.9m</td>
+      <td data-sort="8.4"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 5% · Tomorrow: ▼ 1% · In 2 days: ▼ 5%">▲ 8%</span></td>
+      <td class="green">+85,009</td>
+      <td>30.0%</td>
+      <td>CHE (A)</td>
+      <td data-sort="17"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: che">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: AVL">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW11: liv">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: BRE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: new">3</span></div></td>
+      <td>5</td>
+      <td>3.0</td>
+      <td>1.4</td>
+      <td>4.0</td>
+      <td><span class="form md">6.0</span></td>
+      <td>0.48</td>
+      <td>6.0</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="transfers">
+      <td class="l rank">21</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 15pts · GW5: 5pts · GW6: 1pt · GW7: 2pts · GW8: 5pts">Bogle</span><br>
+        <span class="meta">LEE · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 goal in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£4.8m</td>
+      <td data-sort="3.8"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 5% · Tomorrow: ▲ 9% · In 2 days: ▲ 12%">▲ 4%</span></td>
+      <td class="green">+84,843</td>
+      <td>3.0%</td>
+      <td>BOU (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: bou">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: TOT">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW11: che">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW12: COV">2</span><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW13: mci">5</span></div></td>
+      <td>5</td>
+      <td>1.6</td>
+      <td>0.8</td>
+      <td>3.0</td>
+      <td><span class="form lo">2.7</span></td>
+      <td>0.26</td>
+      <td>2.7</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">22</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 3pts · GW5: 3pts · GW6: 2pts · GW7: 4pts · GW8: 6pts">Barcola</span><br>
+        <span class="meta">LIV · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2 assists in last 5</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£8.1m</td>
+      <td data-sort="8.5"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 10% · Tomorrow: ▲ 13% · In 2 days: ▲ 16%">▲ 8%</span></td>
+      <td class="green">+84,464</td>
+      <td>1.0%</td>
+      <td>ARS (H)</td>
+      <td data-sort="17"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: ARS">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: cry">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW11: MUN">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: eve">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: SUN">3</span></div></td>
+      <td>5</td>
+      <td>1.6</td>
+      <td>0.2</td>
+      <td>5.4</td>
+      <td><span class="form lo">4.0</span></td>
+      <td>0.31</td>
+      <td>4.0</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="transfers">
+      <td class="l rank">23</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 6pts · GW5: 8pts · GW6: 8pts · GW7: 11pts · GW8: 1pt">Vuskovic</span><br>
+        <span class="meta">BHA · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 assist in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£5.2m</td>
+      <td data-sort="1.6"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 2% · Tomorrow: ▲ 4% · In 2 days: ▲ 6%">▲ 2%</span></td>
+      <td class="green">+82,209</td>
+      <td>14.7%</td>
+      <td>MCI (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW9: mci">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: BRE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: hul">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: NEW">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bou">3</span></div></td>
+      <td>5</td>
+      <td>1.8</td>
+      <td>0.2</td>
+      <td>2.4</td>
+      <td><span class="form md">6.7</span></td>
+      <td>0.2</td>
+      <td>6.7</td>
+    </tr>
+    <tr data-pos="MID" data-metric="transfers">
+      <td class="l rank">24</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 5pts · GW5: 2pts · GW6: 8pts · GW7: 2pts · GW8: -1pts">Palmer</span><br>
+        <span class="meta">CHE · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">3 assists in last 5</span></div>
+      </td>
+      <td class="price">£9.8m</td>
+      <td data-sort="-46.1"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 47% · Tomorrow: ▼ 49% · In 2 days: ▼ 50%">▼ 46%</span></td>
+      <td class="green">+80,446</td>
+      <td>63.0%</td>
+      <td>MUN (H)</td>
+      <td data-sort="15"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: MUN">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: sun">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: LEE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW13: CRY">2</span></div></td>
+      <td>5</td>
+      <td>2.6</td>
+      <td>0.4</td>
+      <td>4.4</td>
+      <td><span class="form lo">3.0</span></td>
+      <td>0.24</td>
+      <td>3.0</td>
+    </tr>
+    <tr data-pos="FWD" data-metric="transfers">
+      <td class="l rank">25</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 10pts · GW5: 10pts · GW6: 1pt · GW7: 12pts · GW8: 2pts">Kostoulas</span><br>
+        <span class="meta">BHA · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">3g 3a in last 5</span><span class="bul bul-good">3× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£5.8m</td>
+      <td data-sort="-4.1"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 4% · Tomorrow: ▼ 5% · In 2 days: ▼ 6%">▼ 4%</span></td>
+      <td class="green">+78,532</td>
+      <td>3.7%</td>
+      <td>MCI (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW9: mci">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: BRE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: hul">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: NEW">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bou">3</span></div></td>
+      <td>5</td>
+      <td>3.2</td>
+      <td>1.2</td>
+      <td>5.6</td>
+      <td><span class="form md">5.0</span></td>
+      <td>0.34</td>
+      <td>5.0</td>
+    </tr>
+    <tr class="avg-row" data-pos="AVG" data-metric="eo">
+      <td class="l rank">avg</td>
+      <td class="l"><span class="player" style="color:#666">Top 25 Avg</span></td>
+      <td class="price">£6.6m</td>
+      <td>+14%</td>
+      <td class="green">+121,483</td>
+      <td>52.1%</td>
+      <td>—</td>
+      <td>—</td>
+      <td>—</td>
+      <td>1.5</td>
+      <td>0.6</td>
+      <td>2.7</td>
+      <td><span class="form">4.7</span></td>
+      <td>0.31</td>
+      <td>4.5</td>
+    </tr>
+    <tr data-pos="FWD" data-metric="eo">
+      <td class="l rank">1</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 9pts · GW5: 6pts · GW6: 6pts · GW7: 13pts · GW8: 8pts">Haaland</span><br>
+        <span class="meta">MCI · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">6 goals in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£15.8m</td>
+      <td data-sort="5.9"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 8% · Tomorrow: ▲ 15% · In 2 days: ▲ 22%">▲ 6%</span></td>
+      <td class="green">+119,085</td>
+      <td>167.3%</td>
+      <td>BHA (H)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: BHA">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: FUL">2</span><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW12: ars">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: LEE">3</span></div></td>
+      <td>5</td>
+      <td>3.2</td>
+      <td>1.4</td>
+      <td>4.6</td>
+      <td><span class="form hi">9.0</span></td>
+      <td>0.78</td>
+      <td>9.0</td>
+    </tr>
+    <tr data-pos="FWD" data-metric="eo">
+      <td class="l rank">2</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 12pts · GW6: 12pts · GW7: 2pts">João Pedro</span><br>
+        <span class="meta">CHE · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-warn">Thigh injury - Unknown return date</span><span class="bul bul-good">3g 1a in last 3</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£7.8m</td>
+      <td data-sort="-26.5"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 38% · Tomorrow: ▼ 68% · In 2 days: ▼ 97%">▼ 26%</span></td>
+      <td class="green">+26,142</td>
+      <td>122.7%</td>
+      <td>MUN (H)</td>
+      <td data-sort="15"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: MUN">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: sun">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: LEE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW13: CRY">2</span></div></td>
+      <td>3</td>
+      <td>2.0</td>
+      <td>1.7</td>
+      <td>4.7</td>
+      <td><span class="form lo">4.7</span></td>
+      <td>0.44</td>
+      <td>0.0</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="eo">
+      <td class="l rank">3</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 6pts · GW5: 1pt · GW6: 9pts · GW7: 6pts · GW8: 1pt">Calafiori</span><br>
+        <span class="meta">ARS · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-warn">Hip injury - 75% chance of playing</span><span class="bul bul-good">1 goal in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£5.9m</td>
+      <td data-sort="-2.7"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 6% · Tomorrow: ▼ 14% · In 2 days: ▼ 22%">▼ 3%</span></td>
+      <td class="green">+22,866</td>
+      <td>91.0%</td>
+      <td>LIV (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: liv">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: HUL">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: new">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: MCI">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bre">3</span></div></td>
+      <td>5</td>
+      <td>1.0</td>
+      <td>0.2</td>
+      <td>3.0</td>
+      <td><span class="form md">5.3</span></td>
+      <td>0.22</td>
+      <td>4.0</td>
+    </tr>
+    <tr data-pos="MID" data-metric="eo">
+      <td class="l rank">4</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 8pts · GW5: 2pts · GW6: 9pts · GW7: 2pts · GW8: 1pt">Rogers</span><br>
+        <span class="meta">CHE · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2 goals in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£8.0m</td>
+      <td data-sort="98.0"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 109% · Tomorrow: ▲ 136% · In 2 days: ▲ 163%">▲ 98%</span></td>
+      <td class="green">+169,847</td>
+      <td>87.7%</td>
+      <td>MUN (H)</td>
+      <td data-sort="15"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: MUN">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: sun">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: LEE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW13: CRY">2</span></div></td>
+      <td>5</td>
+      <td>2.2</td>
+      <td>0.8</td>
+      <td>4.6</td>
+      <td><span class="form lo">4.0</span></td>
+      <td>0.24</td>
+      <td>4.0</td>
+    </tr>
+    <tr data-pos="MID" data-metric="eo">
+      <td class="l rank">5</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 17pts · GW5: 14pts · GW6: 6pts · GW7: 5pts · GW8: 0pts">Groß</span><br>
+        <span class="meta">BHA · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2g 5a in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£6.2m</td>
+      <td data-sort="55.0"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 55% · Tomorrow: ▲ 56% · In 2 days: ▲ 57%">▲ 55%</span></td>
+      <td class="green">+138,916</td>
+      <td>87.0%</td>
+      <td>MCI (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW9: mci">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: BRE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: hul">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: NEW">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bou">3</span></div></td>
+      <td>5</td>
+      <td>1.4</td>
+      <td>0.4</td>
+      <td>2.6</td>
+      <td><span class="form lo">3.7</span></td>
+      <td>0.48</td>
+      <td>3.7</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="eo">
+      <td class="l rank">6</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 11pts · GW5: 6pts · GW6: 15pts · GW7: 6pts · GW8: 1pt">De Cuyper</span><br>
+        <span class="meta">BHA · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1g 1a in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£5.3m</td>
+      <td data-sort="77.8"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 85% · Tomorrow: ▲ 102% · In 2 days: ▲ 120%">▲ 78%</span></td>
+      <td class="green">+157,960</td>
+      <td>85.7%</td>
+      <td>MCI (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW9: mci">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: BRE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: hul">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: NEW">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bou">3</span></div></td>
+      <td>5</td>
+      <td>1.0</td>
+      <td>0.2</td>
+      <td>2.0</td>
+      <td><span class="form md">7.3</span></td>
+      <td>0.21</td>
+      <td>7.3</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="eo">
+      <td class="l rank">7</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 6pts · GW5: 1pt · GW6: 4pts · GW7: 9pts · GW8: 14pts">Konsa</span><br>
+        <span class="meta">ARS · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 goal in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£4.7m</td>
+      <td data-sort="23.3"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 28% · Tomorrow: ▲ 41% · In 2 days: ▲ 54%">▲ 23%</span></td>
+      <td class="green">+258,597</td>
+      <td>83.3%</td>
+      <td>LIV (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: liv">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: HUL">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: new">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: MCI">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bre">3</span></div></td>
+      <td>5</td>
+      <td>0.6</td>
+      <td>0.2</td>
+      <td>1.6</td>
+      <td><span class="form hi">9.0</span></td>
+      <td>0.13</td>
+      <td>9.0</td>
+    </tr>
+    <tr data-pos="GKP" data-metric="eo">
+      <td class="l rank">8</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 14pts · GW5: 1pt · GW6: 3pts · GW7: 9pts · GW8: 7pts">Raya</span><br>
+        <span class="meta">ARS · <span class="pos GKP">GKP</span></span>
+        <div class="bullets"><span class="bul bul-good">3 clean sheets in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£6.2m</td>
+      <td data-sort="7.8"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 8% · Tomorrow: ▲ 7% · In 2 days: ▲ 7%">▲ 8%</span></td>
+      <td class="green">+96,963</td>
+      <td>73.7%</td>
+      <td>LIV (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: liv">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: HUL">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: new">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: MCI">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bre">3</span></div></td>
+      <td>5</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td><span class="form md">6.3</span></td>
+      <td>0.0</td>
+      <td>6.3</td>
+    </tr>
+    <tr data-pos="MID" data-metric="eo">
+      <td class="l rank">9</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 5pts · GW5: 2pts · GW6: 8pts · GW7: 2pts · GW8: -1pts">Palmer</span><br>
+        <span class="meta">CHE · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">3 assists in last 5</span></div>
+      </td>
+      <td class="price">£9.8m</td>
+      <td data-sort="-46.1"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 47% · Tomorrow: ▼ 49% · In 2 days: ▼ 50%">▼ 46%</span></td>
+      <td class="green">+80,446</td>
+      <td>63.0%</td>
+      <td>MUN (H)</td>
+      <td data-sort="15"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: MUN">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: sun">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: LEE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW13: CRY">2</span></div></td>
+      <td>5</td>
+      <td>2.6</td>
+      <td>0.4</td>
+      <td>4.4</td>
+      <td><span class="form lo">3.0</span></td>
+      <td>0.24</td>
+      <td>3.0</td>
+    </tr>
+    <tr data-pos="MID" data-metric="eo">
+      <td class="l rank">10</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 8pts · GW5: 2pts · GW6: 1pt · GW7: 10pts · GW8: 10pts">Tavernier</span><br>
+        <span class="meta">BOU · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">3 goals in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.2m this GW</span></div>
+      </td>
+      <td class="price">£6.4m</td>
+      <td data-sort="95.8"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 130% · Tomorrow: ▲ 216% · In 2 days: ▲ 302%">▲ 96%</span></td>
+      <td class="green">+892,364</td>
+      <td>55.3%</td>
+      <td>LEE (H)</td>
+      <td data-sort="14"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: LEE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: ips">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: NFO">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: ful">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: BHA">3</span></div></td>
+      <td>5</td>
+      <td>1.6</td>
+      <td>1.2</td>
+      <td>3.2</td>
+      <td><span class="form md">7.0</span></td>
+      <td>0.62</td>
+      <td>7.0</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="eo">
+      <td class="l rank">11</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 7pts · GW5: 6pts · GW6: 2pts · GW7: 5pts · GW8: 9pts">Muharemović</span><br>
+        <span class="meta">LEE · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">2 assists in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£5.1m</td>
+      <td data-sort="4.5"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 6% · Tomorrow: ▲ 9% · In 2 days: ▲ 12%">▲ 4%</span></td>
+      <td class="green">+55,526</td>
+      <td>43.0%</td>
+      <td>BOU (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: bou">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: TOT">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW11: che">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW12: COV">2</span><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW13: mci">5</span></div></td>
+      <td>5</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td><span class="form md">5.3</span></td>
+      <td>0.15</td>
+      <td>5.3</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="eo">
+      <td class="l rank">12</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 0pts · GW5: 13pts · GW6: 0pts · GW7: 4pts · GW8: 5pts">Hall</span><br>
+        <span class="meta">NEW · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 goal in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£5.3m</td>
+      <td data-sort="14.0"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 15% · Tomorrow: ▲ 17% · In 2 days: ▲ 20%">▲ 14%</span></td>
+      <td class="green">+51,622</td>
+      <td>40.7%</td>
+      <td>EVE (H)</td>
+      <td data-sort="18"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: EVE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: ful">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW11: ARS">4</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: bha">4</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW13: MUN">4</span></div></td>
+      <td>5</td>
+      <td>0.8</td>
+      <td>0.6</td>
+      <td>1.0</td>
+      <td><span class="form lo">3.0</span></td>
+      <td>0.11</td>
+      <td>3.0</td>
+    </tr>
+    <tr data-pos="FWD" data-metric="eo">
+      <td class="l rank">13</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 10pts · GW5: 2pts · GW6: 2pts · GW7: 9pts · GW8: 2pts">Calvert-Lewin</span><br>
+        <span class="meta">LEE · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">2g 1a in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£6.1m</td>
+      <td data-sort="-14.8"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 13% · Tomorrow: ▼ 10% · In 2 days: ▼ 6%">▼ 15%</span></td>
+      <td class="green">+57,599</td>
+      <td>40.0%</td>
+      <td>BOU (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: bou">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: TOT">2</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW11: che">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW12: COV">2</span><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW13: mci">5</span></div></td>
+      <td>5</td>
+      <td>1.6</td>
+      <td>1.0</td>
+      <td>3.8</td>
+      <td><span class="form lo">4.3</span></td>
+      <td>0.41</td>
+      <td>4.3</td>
+    </tr>
+    <tr data-pos="GKP" data-metric="eo">
+      <td class="l rank">14</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 8pts · GW5: 6pts · GW6: 9pts · GW7: 6pts · GW8: 2pts">Verbruggen</span><br>
+        <span class="meta">BHA · <span class="pos GKP">GKP</span></span>
+        <div class="bullets"><span class="bul bul-good">4 clean sheets in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£4.6m</td>
+      <td data-sort="14.9"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 14% · Tomorrow: ▲ 10% · In 2 days: ▲ 7%">▲ 15%</span></td>
+      <td class="green">+38,661</td>
+      <td>38.3%</td>
+      <td>MCI (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW9: mci">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: BRE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: hul">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: NEW">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bou">3</span></div></td>
+      <td>5</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td><span class="form md">5.7</span></td>
+      <td>0.0</td>
+      <td>5.7</td>
+    </tr>
+    <tr data-pos="MID" data-metric="eo">
+      <td class="l rank">15</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 2pts · GW5: 2pts · GW6: 8pts · GW7: 8pts · GW8: 2pts">Mbeumo</span><br>
+        <span class="meta">MUN · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2 goals in last 5</span></div>
+      </td>
+      <td class="price">£7.9m</td>
+      <td data-sort="8.4"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 5% · Tomorrow: ▼ 1% · In 2 days: ▼ 5%">▲ 8%</span></td>
+      <td class="green">+85,009</td>
+      <td>30.0%</td>
+      <td>CHE (A)</td>
+      <td data-sort="17"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: che">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: AVL">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW11: liv">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: BRE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: new">3</span></div></td>
+      <td>5</td>
+      <td>3.0</td>
+      <td>1.4</td>
+      <td>4.0</td>
+      <td><span class="form md">6.0</span></td>
+      <td>0.48</td>
+      <td>6.0</td>
+    </tr>
+    <tr data-pos="MID" data-metric="eo">
+      <td class="l rank">16</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 8pts · GW5: 2pts · GW6: 2pts · GW8: 2pts">Gibbs-White</span><br>
+        <span class="meta">NFO · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">1 assist in last 4</span></div>
+      </td>
+      <td class="price">£7.9m</td>
+      <td data-sort="-22.7"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 28% · Tomorrow: ▼ 43% · In 2 days: ▼ 58%">▼ 23%</span></td>
+      <td class="green">+28,286</td>
+      <td>24.0%</td>
+      <td>BRE (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: bre">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW10: MCI">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: bou">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: CHE">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW13: hul">2</span></div></td>
+      <td>4</td>
+      <td>1.5</td>
+      <td>0.5</td>
+      <td>4.5</td>
+      <td><span class="form lo">1.3</span></td>
+      <td>0.73</td>
+      <td>1.3</td>
+    </tr>
+    <tr data-pos="MID" data-metric="eo">
+      <td class="l rank">17</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 2pts · GW5: 9pts · GW6: 2pts · GW7: 2pts · GW8: 8pts">Barnes</span><br>
+        <span class="meta">NEW · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">1g 2a in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£6.1m</td>
+      <td data-sort="13.9"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 14% · Tomorrow: ▲ 16% · In 2 days: ▲ 18%">▲ 14%</span></td>
+      <td class="green">+50,522</td>
+      <td>23.7%</td>
+      <td>EVE (H)</td>
+      <td data-sort="18"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: EVE">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: ful">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW11: ARS">4</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: bha">4</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW13: MUN">4</span></div></td>
+      <td>5</td>
+      <td>3.0</td>
+      <td>1.0</td>
+      <td>5.4</td>
+      <td><span class="form lo">4.0</span></td>
+      <td>0.42</td>
+      <td>4.0</td>
+    </tr>
+    <tr data-pos="GKP" data-metric="eo">
+      <td class="l rank">18</td>
+      <td class="l">
+        <span class="player" data-tip="No minutes in stats window">Dubravka</span><br>
+        <span class="meta">TOT · <span class="pos GKP">GKP</span></span>
+        
+      </td>
+      <td class="price">£4.0m</td>
+      <td data-sort="-60.1"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 62% · Tomorrow: ▼ 66% · In 2 days: ▼ 70%">▼ 60%</span></td>
+      <td class="green">+9,658</td>
+      <td>22.7%</td>
+      <td>CRY (H)</td>
+      <td data-sort="12"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW9: CRY">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: lee">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: IPS">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: sun">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW13: FUL">2</span></div></td>
+      <td>0⚠</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td><span class="form lo">0.0</span></td>
+      <td>0.0</td>
+      <td>0.0</td>
+    </tr>
+    <tr data-pos="MID" data-metric="eo">
+      <td class="l rank">19</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 15pts · GW5: 9pts · GW6: 1pt · GW7: 0pts · GW8: 2pts">Schade</span><br>
+        <span class="meta">BRE · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2g 2a in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£6.2m</td>
+      <td data-sort="1.4"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▼ 0% · Tomorrow: ▼ 5% · In 2 days: ▼ 10%">▲ 1%</span></td>
+      <td class="green">+69,351</td>
+      <td>22.3%</td>
+      <td>NFO (H)</td>
+      <td data-sort="18"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: NFO">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW10: bha">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: EVE">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: mun">4</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW13: ARS">4</span></div></td>
+      <td>5</td>
+      <td>2.0</td>
+      <td>0.8</td>
+      <td>3.2</td>
+      <td><span class="form lo">1.0</span></td>
+      <td>0.3</td>
+      <td>1.0</td>
+    </tr>
+    <tr data-pos="MID" data-metric="eo">
+      <td class="l rank">20</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 1pt · GW5: 8pts · GW6: 10pts · GW8: 0pts">Cherki</span><br>
+        <span class="meta">MCI · <span class="pos MID">MID</span></span>
+        <div class="bullets"><span class="bul bul-good">2 goals in last 4</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£8.0m</td>
+      <td data-sort="-17.7"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 30% · Tomorrow: ▼ 61% · In 2 days: ▼ 92%">▼ 18%</span></td>
+      <td class="green">+158,077</td>
+      <td>21.7%</td>
+      <td>BHA (H)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: BHA">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: FUL">2</span><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW12: ars">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: LEE">3</span></div></td>
+      <td>4</td>
+      <td>2.2</td>
+      <td>0.8</td>
+      <td>4.0</td>
+      <td><span class="form lo">3.3</span></td>
+      <td>0.38</td>
+      <td>3.3</td>
+    </tr>
+    <tr data-pos="FWD" data-metric="eo">
+      <td class="l rank">21</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 2pts · GW5: 6pts · GW6: 6pts · GW7: 2pts · GW8: 2pts">Barry</span><br>
+        <span class="meta">EVE · <span class="pos FWD">FWD</span></span>
+        <div class="bullets"><span class="bul bul-good">2 goals in last 5</span></div>
+      </td>
+      <td class="price">£5.6m</td>
+      <td data-sort="-8.2"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 8% · Tomorrow: ▼ 7% · In 2 days: ▼ 7%">▼ 8%</span></td>
+      <td class="green">+30,756</td>
+      <td>19.7%</td>
+      <td>NEW (A)</td>
+      <td data-sort="15"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: new">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: COV">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: bre">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: LIV">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: avl">3</span></div></td>
+      <td>5</td>
+      <td>3.6</td>
+      <td>1.8</td>
+      <td>5.0</td>
+      <td><span class="form lo">3.3</span></td>
+      <td>0.57</td>
+      <td>3.3</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="eo">
+      <td class="l rank">22</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 11pts · GW5: 4pts · GW6: 4pts · GW7: 0pts · GW8: 1pt">Gvardiol</span><br>
+        <span class="meta">MCI · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">3 assists in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£5.7m</td>
+      <td data-sort="-3.0"><span class="chance-pill fall" data-tip="Price change (FPL's own projection) — Today: ▼ 4% · Tomorrow: ▼ 6% · In 2 days: ▼ 8%">▼ 3%</span></td>
+      <td class="green">+50,158</td>
+      <td>15.3%</td>
+      <td>BHA (H)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW9: BHA">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: nfo">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: FUL">2</span><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW12: ars">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: LEE">3</span></div></td>
+      <td>5</td>
+      <td>1.0</td>
+      <td>0.4</td>
+      <td>3.0</td>
+      <td><span class="form lo">1.7</span></td>
+      <td>0.28</td>
+      <td>1.7</td>
+    </tr>
+    <tr data-pos="GKP" data-metric="eo">
+      <td class="l rank">23</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 7pts · GW5: 2pts · GW6: 3pts · GW7: 2pts · GW8: 9pts">Kinsky</span><br>
+        <span class="meta">TOT · <span class="pos GKP">GKP</span></span>
+        <div class="bullets"><span class="bul bul-good">2 clean sheets in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£4.4m</td>
+      <td data-sort="20.1"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 24% · Tomorrow: ▲ 34% · In 2 days: ▲ 44%">▲ 20%</span></td>
+      <td class="green">+66,149</td>
+      <td>15.0%</td>
+      <td>CRY (H)</td>
+      <td data-sort="12"><div class="fdr-strip"><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW9: CRY">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: lee">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: IPS">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: sun">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW13: FUL">2</span></div></td>
+      <td>5</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td>0.0</td>
+      <td><span class="form lo">4.7</span></td>
+      <td>0.0</td>
+      <td>4.7</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="eo">
+      <td class="l rank">24</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 6pts · GW5: 8pts · GW6: 8pts · GW7: 11pts · GW8: 1pt">Vuskovic</span><br>
+        <span class="meta">BHA · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 assist in last 5</span><span class="bul bul-good">1× 9+ pt haul in window</span><span class="bul bul-info">↑ £0.1m this GW</span></div>
+      </td>
+      <td class="price">£5.2m</td>
+      <td data-sort="1.6"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 2% · Tomorrow: ▲ 4% · In 2 days: ▲ 6%">▲ 2%</span></td>
+      <td class="green">+82,209</td>
+      <td>14.7%</td>
+      <td>MCI (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#cc0000;color:#fff" data-tip="GW9: mci">5</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW10: BRE">3</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW11: hul">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW12: NEW">3</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bou">3</span></div></td>
+      <td>5</td>
+      <td>1.8</td>
+      <td>0.2</td>
+      <td>2.4</td>
+      <td><span class="form md">6.7</span></td>
+      <td>0.2</td>
+      <td>6.7</td>
+    </tr>
+    <tr data-pos="DEF" data-metric="eo">
+      <td class="l rank">25</td>
+      <td class="l">
+        <span class="player" data-tip="Recent points — GW4: 9pts · GW5: 1pt · GW6: 2pts · GW7: 8pts · GW8: 17pts">Gabriel</span><br>
+        <span class="meta">ARS · <span class="pos DEF">DEF</span></span>
+        <div class="bullets"><span class="bul bul-good">1 goal in last 5</span><span class="bul bul-good">2× 9+ pt haul in window</span></div>
+      </td>
+      <td class="price">£7.9m</td>
+      <td data-sort="108.4"><span class="chance-pill rise" data-tip="Price change (FPL's own projection) — Today: ▲ 122% · Tomorrow: ▲ 157% · In 2 days: ▲ 191%">▲ 108%</span></td>
+      <td class="green">+240,303</td>
+      <td>14.3%</td>
+      <td>LIV (A)</td>
+      <td data-sort="16"><div class="fdr-strip"><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW9: liv">4</span><span class="fdr-box" style="background:#01f9a7;color:#333" data-tip="GW10: HUL">2</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW11: new">3</span><span class="fdr-box" style="background:#ff8060;color:#fff" data-tip="GW12: MCI">4</span><span class="fdr-box" style="background:#e7e7e7;color:#333" data-tip="GW13: bre">3</span></div></td>
+      <td>5</td>
+      <td>1.0</td>
+      <td>0.4</td>
+      <td>0.8</td>
+      <td><span class="form hi">9.0</span></td>
+      <td>0.24</td>
+      <td>9.0</td>
+    </tr>
+  </tbody>
+</table>
+<div class="pagination" id="pagination"></div>
+<p class="footer">
+  Sources: FPL API · Premier League Opta API ·
+  TOB/G = Touches in Opposition Box per game (PL Opta API) ·
+  xP* = FPL's own official next-GW point projection (ep_next) ·
+  Chance = FPL's own price-change projection (price_change_percent): ▲ = trending toward a rise, ▼ = trending toward a fall; hover for the 3-day outlook ·
+  EO% = Effective Ownership, approximated the way trackers like LiveFPL/FotPrem do: (managers owning + captaining + triple-captaining the player) ÷ sampled managers, from the top-ranked 'Overall' league entries for GW8 ·
+  ⚠ = fewer than 3 appearances in window, small sample ·
+  FDR boxes = next 5 GWs, easiest→hardest; hover a box for the opponent (CAPS = home, lowercase = away) ·
+  Hover a player's name for their points in each GW of the stats window
+</p>
+
+<script>
+  var currentSort  = {col: -1, asc: true};
+  var activeFilter = 'ALL';
+  var activeMetric = 'transfers';
+  var currentPage  = 1;
+  var PAGE_SIZE    = 10;
+
+  function setMetric(metric, el) {
+    activeMetric = metric;
+    currentPage = 1;
+    currentSort = {col: -1, asc: true};
+    document.querySelectorAll('.metric-pill').forEach(function(p) { p.classList.remove('active'); });
+    el.classList.add('active');
+    document.querySelectorAll('#main-table th').forEach(function(th) { th.classList.remove('sort-asc', 'sort-desc'); });
+    var title = el.getAttribute('data-title');
+    if (title) document.getElementById('page-title').textContent = title;
+    render();
+    pinAvgRow();
+  }
+
+  function setFilter(pos, el) {
+    activeFilter = pos;
+    currentPage = 1;
+    document.querySelectorAll('.filters .pill').forEach(function(p) { p.classList.remove('active'); });
+    el.classList.add('active');
+    render();
+  }
+
+  function sortTable(col) {
+    var table   = document.getElementById('main-table');
+    var headers = table.querySelectorAll('th');
+    var tbody   = document.getElementById('tbody');
+    var rows    = Array.from(tbody.querySelectorAll('tr[data-metric="' + activeMetric + '"]:not(.avg-row)'));
+
+    var asc = (currentSort.col === col) ? !currentSort.asc : true;
+    currentSort = {col: col, asc: asc};
+
+    headers.forEach(function(th, i) {
+      th.classList.remove('sort-asc', 'sort-desc');
+      if (i === col) th.classList.add(asc ? 'sort-asc' : 'sort-desc');
+    });
+
+    rows.sort(function(a, b) {
+      var av = getCellValue(a, col);
+      var bv = getCellValue(b, col);
+      var an = parseFloat(av.replace(/[^0-9.\-]/g, ''));
+      var bn = parseFloat(bv.replace(/[^0-9.\-]/g, ''));
+      var cmp = (!isNaN(an) && !isNaN(bn)) ? (an - bn) : av.localeCompare(bv);
+      return asc ? cmp : -cmp;
+    });
+
+    var avgRow = tbody.querySelector('tr.avg-row[data-metric="' + activeMetric + '"]');
+    rows.forEach(function(r) { tbody.appendChild(r); });
+    if (avgRow) tbody.insertBefore(avgRow, rows[0] || null);
+
+    currentPage = 1;
+    render();
+  }
+
+  function getCellValue(row, col) {
+    var cell = row.cells[col];
+    if (!cell) return '';
+    if (cell.dataset && cell.dataset.sort) return cell.dataset.sort;
+    return (cell.innerText || cell.textContent).trim();
+  }
+
+  function render() {
+    var query = document.getElementById('search').value.toLowerCase();
+    var tbody = document.getElementById('tbody');
+    var allRows = Array.from(tbody.querySelectorAll('tr'));
+    var visible = [];
+
+    allRows.forEach(function(row) {
+      if (row.getAttribute('data-metric') !== activeMetric) {
+        row.classList.add('hidden');
+        row.classList.remove('paged-hidden');
+        return;
+      }
+      if (row.classList.contains('avg-row')) {
+        row.classList.remove('hidden', 'paged-hidden');
+        return;
+      }
+      var pos = row.getAttribute('data-pos') || '';
+      var text = (row.innerText || row.textContent).toLowerCase();
+      var posMatch = (activeFilter === 'ALL' || pos === activeFilter);
+      var searchMatch = !query || text.includes(query);
+      var match = posMatch && searchMatch;
+      row.classList.toggle('hidden', !match);
+      if (match) visible.push(row);
+    });
+
+    var totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+    if (currentPage > totalPages) currentPage = totalPages;
+
+    visible.forEach(function(row, i) {
+      var page = Math.floor(i / PAGE_SIZE) + 1;
+      row.classList.toggle('paged-hidden', page !== currentPage);
+    });
+
+    renderPagination(totalPages, visible.length);
+  }
+
+  function renderPagination(totalPages, total) {
+    var el = document.getElementById('pagination');
+    if (total <= PAGE_SIZE) { el.innerHTML = ''; return; }
+    var html = '<button class="page-btn" ' + (currentPage === 1 ? 'disabled' : '') +
+               ' onclick="goToPage(' + (currentPage - 1) + ')">‹ Prev</button>';
+    for (var i = 1; i <= totalPages; i++) {
+      html += '<button class="page-btn' + (i === currentPage ? ' active' : '') +
+              '" onclick="goToPage(' + i + ')">' + i + '</button>';
+    }
+    html += '<button class="page-btn" ' + (currentPage === totalPages ? 'disabled' : '') +
+            ' onclick="goToPage(' + (currentPage + 1) + ')">Next ›</button>';
+    el.innerHTML = html;
+  }
+
+  function goToPage(p) {
+    currentPage = p;
+    render();
+  }
+
+  function pinAvgRow() {
+    var thead = document.querySelector('#main-table thead');
+    if (!thead) return;
+    var h = thead.offsetHeight;
+    document.querySelectorAll('tr.avg-row td').forEach(function(td) { td.style.top = h + 'px'; });
+  }
+
+  (function initTooltip() {
+    var tip = document.createElement('div');
+    tip.id = 'custom-tip';
+    document.body.appendChild(tip);
+    document.addEventListener('mouseover', function(e) {
+      var el = e.target.closest('[data-tip]');
+      if (!el) return;
+      tip.textContent = el.getAttribute('data-tip');
+      tip.style.display = 'block';
+    });
+    document.addEventListener('mousemove', function(e) {
+      if (tip.style.display !== 'block') return;
+      var x = e.clientX + 14, y = e.clientY + 14;
+      var maxX = window.innerWidth - tip.offsetWidth - 10;
+      var maxY = window.innerHeight - tip.offsetHeight - 10;
+      tip.style.left = Math.max(4, Math.min(x, maxX)) + 'px';
+      tip.style.top = Math.max(4, Math.min(y, maxY)) + 'px';
+    });
+    document.addEventListener('mouseout', function(e) {
+      var el = e.target.closest('[data-tip]');
+      if (!el) return;
+      if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+      tip.style.display = 'none';
+    });
+  })();
+
+  pinAvgRow();
+  render();
+  window.addEventListener('load', pinAvgRow);
+  window.addEventListener('resize', pinAvgRow);
+</script>
+</body>
+</html>
