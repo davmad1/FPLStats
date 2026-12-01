@@ -18,7 +18,6 @@ transferred-in, and highest Effective Ownership — with stats pulled from the l
 | TOB/G | Premier League Opta API | Touches in opposition box per game, stats window |
 | Form | FPL API | FPL rolling last-5-GW average |
 | xGI/G | FPL / Opta | Expected goal involvements per game, stats window |
-| xP* | FPL API | FPL's own official next-gameweek point projection (`ep_next`) |
 
 Shots/G, SOT/G and TOB/G all come from a single per-player PL Opta API call — no extra requests
 per stat. "Stats window" is normally the last 5 gameweeks, but see **New season setup** below for
@@ -103,9 +102,10 @@ as a 5-game trend.
 ## Player name config
 
 Shots/G, SOT/G and TOB/G are all fetched from the official PL Opta API using per-fixture
-filtering, in a single call per player. Most players are matched automatically by name and team.
-`PLAYER_PL_CONFIG` holds numeric PL player IDs for cases where auto-matching is ambiguous (multiple
-players sharing a surname, or even just a shared name token like "Pedro", at the same club):
+filtering, in a single call per player. Players are matched by Opta code, which FPL (`opta_code`)
+and the PL API (`altIds.opta`) share. `PLAYER_PL_CONFIG` and then accent-insensitive name matching
+are fallbacks for players missing from that list. The config holds numeric PL player IDs for
+ambiguous names:
 
 ```python
 PLAYER_PL_CONFIG = {
@@ -117,8 +117,8 @@ PLAYER_PL_CONFIG = {
 }
 ```
 
-Add an entry here if a player's Shots/G, SOT/G or TOB/G show 0 unexpectedly, or the console warns
-`⚠ no PL ID found`.
+A player with no match shows "—" (and is left out of the averages) rather than 0, and the console
+warns `⚠ no PL ID found` — add an entry here if that happens.
 
 ## Data sources
 
@@ -130,6 +130,5 @@ planner. Both were dropped in favor of first-party data already covered above:
 Sofascore blocks plain scripted HTTP clients (confirmed 403 with full browser headers over both
 IPv4/IPv6 on a residential connection — client fingerprinting, not an IP or header issue) while the
 same PL Opta endpoint already used for TOB/G turns out to also carry `total_scoring_att` and
-`ontarget_scoring_att` per fixture, so Shots/SOT ride along for free. FPLReview's free planner
-became a Patreon-gated client-rendered app; FPL's own bootstrap API already ships `ep_next` — its
-official next-gameweek point projection — for every player, so no scraping is needed there either.
+`ontarget_scoring_att` per fixture, so Shots/SOT ride along for free. The FPLReview xP column
+was later replaced with FPL's `ep_next`, then removed: for most players it just equals Form.
