@@ -3,6 +3,13 @@
 Generates an interactive HTML page with **two top-25 leaderboards** each gameweek — most
 transferred-in, and highest Effective Ownership — with stats pulled from the last 5 gameweeks.
 
+## Live dashboard
+
+**https://davmad1.github.io/FPLStats/** — always the latest version. A GitHub Action
+([`refresh-dashboard.yml`](.github/workflows/refresh-dashboard.yml)) regenerates it every 3 hours
+and publishes it to GitHub Pages; the header shows when it was last updated. To refresh on demand,
+open the workflow in the Actions tab and click **Run workflow**.
+
 ## Output columns
 
 | Column | Source | Notes |

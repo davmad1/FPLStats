@@ -25,6 +25,7 @@ no scraping of pages that can silently change shape.
 """
 
 import argparse
+import datetime
 import concurrent.futures
 import json
 import re
@@ -610,6 +611,9 @@ def _build_metric_rows(players_data, rank_key, metric):
 def render_html(transfer_players, eo_players, next_gw_id, gw_start, gw_end, output_path,
                  eo_sample_actual, eo_sample_requested):
     window_games = gw_end - gw_start + 1
+    updated_utc = datetime.datetime.now(datetime.timezone.utc)
+    updated_iso = updated_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    updated_txt = updated_utc.strftime("%b %d, %H:%M UTC")
 
     rows = (
         _build_metric_rows(transfer_players, "rank_transfers", "transfers")
@@ -728,8 +732,18 @@ def render_html(transfer_players, eo_players, next_gw_id, gw_start, gw_end, outp
   Shots, SOT &amp; TOB: Premier League Opta API (actual per match) ·
   xGI: FPL/Opta (actual) ·
   Form: FPL rolling last-5 average ·
-  EO%: sampled from the top {eo_sample_actual} 'Overall' league managers ({eo_sample_requested} requested)
+  EO%: sampled from the top {eo_sample_actual} 'Overall' league managers ({eo_sample_requested} requested) ·
+  <span id="updated" data-ts="{updated_iso}">Updated {updated_txt}</span>
 </p>
+<script>
+  (function () {{
+    var el = document.getElementById('updated');
+    var d = new Date(el.dataset.ts);
+    el.textContent = 'Updated ' + d.toLocaleString(undefined, {{
+      month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }});
+    el.title = d.toString();
+  }})();
+</script>
 {early_season_banner}
 
 <div class="metric-toggle">
