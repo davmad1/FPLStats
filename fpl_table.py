@@ -11,7 +11,6 @@ toggle between the two lists, each with:
     stats window (Premier League Opta API, single per-player call)
   - Form (FPL — rolling last-5-GW average)
   - xGI per game over the stats window (FPL / Opta)
-  - xP* — FPL's own official next-gameweek point projection (ep_next)
   - Averages row per list, frozen under the header while scrolling
   - Sortable columns, position filter, pagination
 
@@ -26,11 +25,13 @@ no scraping of pages that can silently change shape.
 """
 
 import argparse
+import datetime
 import concurrent.futures
 import json
 import re
 import sys
 import time
+import unicodedata
 import urllib.request
 from pathlib import Path
 
@@ -90,8 +91,8 @@ def build_player_record(el, teams_by_id, eo_map):
         "news":                        el.get("news", ""),
         "cost_change_event":           el.get("cost_change_event", 0),
         "chance_of_playing_next_round":el.get("chance_of_playing_next_round"),
-        "xp_next":                     _parse_ep(el.get("ep_next")),
-        "price_change_pct":            _parse_ep(el.get("price_change_percent")) or 0.0,
+        "opta_code":                   el.get("opta_code"),
+        "price_change_pct":            _parse_num(el.get("price_change_percent")) or 0.0,
         "price_change_projections":    el.get("price_change_projections") or [],
     }
 
@@ -180,8 +181,8 @@ def fetch_eo_map(gw_id, sample_size, max_workers=10):
     return eo_map, ok
 
 
-def _parse_ep(val):
-    """Parse FPL's ep_next/ep_this fields, which come back as numeric strings."""
+def _parse_num(val):
+    """Parse FPL numeric-string fields; None if missing or malformed."""
     try:
         return float(val)
     except (TypeError, ValueError):
@@ -293,15 +294,48 @@ def build_pl_name_id_map(pl_season_id):
     return lookup
 
 
-def find_pl_player_id(fpl_name, team_short, pl_name_id_map):
-    """Return PL Opta player ID for the given FPL player, or None if not found."""
+def build_opta_id_map(pl_season_id):
+    """Return dict: Opta code (e.g. 'p424876') -> PL player ID for the whole league.
+    FPL exposes the same code per player (opta_code), so this match is exact."""
+    lookup = {}
+    page = 0
+    try:
+        while True:
+            data = get(
+                f"https://footballapi.pulselive.com/football/players?pageSize=100"
+                f"&compSeasons={pl_season_id}&altIds=true&page={page}&type=player",
+                PL_HEADERS,
+            )
+            for p in data.get("content", []):
+                code = p.get("altIds", {}).get("opta")
+                if code:
+                    lookup[code] = int(p["id"])
+            page += 1
+            if page >= data["pageInfo"]["numPages"]:
+                break
+    except Exception as e:
+        print(f"  Warning: could not fetch full PL player list: {e}", file=sys.stderr)
+    return lookup
+
+
+def _fold(text):
+    """Lowercase and strip accents, so 'Muharemović' matches 'Muharemovic'."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
+
+
+def find_pl_player_id(fpl_name, team_short, pl_name_id_map, opta_code=None, opta_id_map=None):
+    """Return PL player ID for the given FPL player, or None if not found.
+    Tries the exact Opta code, then PLAYER_PL_CONFIG, then name matching."""
+    if opta_code and opta_id_map and opta_code in opta_id_map:
+        return opta_id_map[opta_code]
     if fpl_name in PLAYER_PL_CONFIG:
         return PLAYER_PL_CONFIG[fpl_name]
 
-    tokens = [t.lower() for t in re.split(r"[\s.\-]+", fpl_name) if len(t) > 1]
+    tokens = [_fold(t) for t in re.split(r"[\s.\-]+", fpl_name) if len(t) > 1]
     candidates = []
     for pl_name, (pl_id, abbr) in pl_name_id_map.items():
-        pl_lower = pl_name.lower()
+        pl_lower = _fold(pl_name)
         if any(tok in pl_lower for tok in tokens):
             same_team = team_short.upper() in abbr.upper() or abbr.upper() in team_short.upper()
             candidates.append((not same_team, pl_id, pl_name))
@@ -480,9 +514,14 @@ def _avg(players_data, key, digits=1):
 
 def _avg_or_none(players_data, key, digits=1):
     """Like _avg, but returns None if every player is missing this stat
-    (e.g. xP* for a player with no ep_next yet) instead of 0.0."""
+    (e.g. shots when no PL ID was found); missing players are skipped."""
     vals = [p.get(key) for p in players_data if p.get(key) is not None]
     return round(sum(vals) / len(vals), digits) if vals else None
+
+
+def _dash(val):
+    """Display value, with a dash for missing data."""
+    return "—" if val is None else val
 
 
 def _build_metric_rows(players_data, rank_key, metric):
@@ -493,16 +532,14 @@ def _build_metric_rows(players_data, rank_key, metric):
     avgs = {
         "price":            _avg(players_data, "price", 1),
         "eo":               _avg(players_data, "eo", 1),
-        "shots_pg":         _avg(players_data, "shots_pg", 1),
-        "sot_pg":           _avg(players_data, "sot_pg", 1),
-        "tob_pg":           _avg(players_data, "tob_pg", 1),
+        "shots_pg":         _avg_or_none(players_data, "shots_pg", 1),
+        "sot_pg":           _avg_or_none(players_data, "sot_pg", 1),
+        "tob_pg":           _avg_or_none(players_data, "tob_pg", 1),
         "form":             _avg(players_data, "form", 1),
         "xGI_pg":           _avg(players_data, "xGI_pg", 2),
         "transfers_in":     round(sum(p["transfers_in"] for p in players_data) / len(players_data)) if players_data else 0,
-        "xp_next":          _avg_or_none(players_data, "xp_next", 1),
         "price_change_pct": _avg(players_data, "price_change_pct", 0),
     }
-    avg_xp_display = "—" if avgs["xp_next"] is None else avgs["xp_next"]
     avg_pc = avgs["price_change_pct"]
     avg_pc_display = "–" if abs(avg_pc) < 1 else f"{avg_pc:+.0f}%"
 
@@ -517,12 +554,11 @@ def _build_metric_rows(players_data, rank_key, metric):
       <td>—</td>
       <td>—</td>
       <td>—</td>
-      <td>{avgs['shots_pg']}</td>
-      <td>{avgs['sot_pg']}</td>
-      <td>{avgs['tob_pg']}</td>
+      <td>{_dash(avgs['shots_pg'])}</td>
+      <td>{_dash(avgs['sot_pg'])}</td>
+      <td>{_dash(avgs['tob_pg'])}</td>
       <td><span class="form">{avgs['form']}</span></td>
       <td>{avgs['xGI_pg']}</td>
-      <td>{avg_xp_display}</td>
     </tr>"""
 
     for p in players_data:
@@ -536,8 +572,6 @@ def _build_metric_rows(players_data, rank_key, metric):
         form_cls = "hi" if form_val >= 8 else ("md" if form_val >= 5 else "lo")
         apps     = p.get("fpl_games", 0)
         apps_str = f'{apps}{"⚠" if apps < 3 else ""}'
-
-        xp_display = "—" if p.get("xp_next") is None else p["xp_next"]
 
         pos_cls = p["pos"]
         pills_html = ""
@@ -564,12 +598,11 @@ def _build_metric_rows(players_data, rank_key, metric):
       <td>{fix_html}</td>
       <td data-sort="{fdr_sort}">{fdr_html}</td>
       <td>{apps_str}</td>
-      <td>{p['shots_pg']}</td>
-      <td>{p['sot_pg']}</td>
-      <td>{p['tob_pg']}</td>
+      <td data-sort="{-1 if p['shots_pg'] is None else p['shots_pg']}">{_dash(p['shots_pg'])}</td>
+      <td data-sort="{-1 if p['sot_pg'] is None else p['sot_pg']}">{_dash(p['sot_pg'])}</td>
+      <td data-sort="{-1 if p['tob_pg'] is None else p['tob_pg']}">{_dash(p['tob_pg'])}</td>
       <td><span class="form {form_cls}">{p['form']}</span></td>
       <td>{p['xGI_pg']}</td>
-      <td>{xp_display}</td>
     </tr>"""
 
     return rows
@@ -578,8 +611,9 @@ def _build_metric_rows(players_data, rank_key, metric):
 def render_html(transfer_players, eo_players, next_gw_id, gw_start, gw_end, output_path,
                  eo_sample_actual, eo_sample_requested):
     window_games = gw_end - gw_start + 1
-    all_players = transfer_players + eo_players
-    xp_unavailable = bool(all_players) and all(p.get("xp_next") is None for p in all_players)
+    updated_utc = datetime.datetime.now(datetime.timezone.utc)
+    updated_iso = updated_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    updated_txt = updated_utc.strftime("%b %d, %H:%M UTC")
 
     rows = (
         _build_metric_rows(transfer_players, "rank_transfers", "transfers")
@@ -698,8 +732,18 @@ def render_html(transfer_players, eo_players, next_gw_id, gw_start, gw_end, outp
   Shots, SOT &amp; TOB: Premier League Opta API (actual per match) ·
   xGI: FPL/Opta (actual) ·
   Form: FPL rolling last-5 average ·
-  EO%: sampled from the top {eo_sample_actual} 'Overall' league managers ({eo_sample_requested} requested)
+  EO%: sampled from the top {eo_sample_actual} 'Overall' league managers ({eo_sample_requested} requested) ·
+  <span id="updated" data-ts="{updated_iso}">Updated {updated_txt}</span>
 </p>
+<script>
+  (function () {{
+    var el = document.getElementById('updated');
+    var d = new Date(el.dataset.ts);
+    el.textContent = 'Updated ' + d.toLocaleString(undefined, {{
+      month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }});
+    el.title = d.toString();
+  }})();
+</script>
 {early_season_banner}
 
 <div class="metric-toggle">
@@ -734,7 +778,6 @@ def render_html(transfer_players, eo_players, next_gw_id, gw_start, gw_end, outp
       <th onclick="sortTable(11)"><span class="sort-icon">TOB/G</span></th>
       <th onclick="sortTable(12)"><span class="sort-icon">Form</span></th>
       <th onclick="sortTable(13)"><span class="sort-icon">xGI/G</span></th>
-      <th onclick="sortTable(14)"><span class="sort-icon">xP*</span></th>
     </tr>
   </thead>
   <tbody id="tbody">{rows}
@@ -744,7 +787,7 @@ def render_html(transfer_players, eo_players, next_gw_id, gw_start, gw_end, outp
 <p class="footer">
   Sources: FPL API · Premier League Opta API ·
   TOB/G = Touches in Opposition Box per game (PL Opta API) ·
-  xP* = {"unavailable this run (see console output)" if xp_unavailable else "FPL's own official next-GW point projection (ep_next)"} ·
+  — = no Premier League stats found for this player ·
   Chance = FPL's own price-change projection (price_change_percent): ▲ = trending toward a rise, ▼ = trending toward a fall; hover for the 3-day outlook ·
   EO% = Effective Ownership, approximated the way trackers like LiveFPL/FotPrem do: (managers owning + captaining + triple-captaining the player) ÷ sampled managers, from the top-ranked 'Overall' league entries for GW{gw_end} ·
   ⚠ = fewer than 3 appearances in window, small sample ·
@@ -984,9 +1027,6 @@ def main():
     overlap = len(transfer_players) + len(eo_players) - len(players)
     print(f"  {len(players)} unique players ({overlap} appear in both lists)")
 
-    n_with_xp = sum(1 for p in players if p["xp_next"] is not None)
-    print(f"  xP* (FPL's own ep_next): {n_with_xp}/{len(players)} players have a projection")
-
     max_gw       = max(e["id"] for e in events)
     next5_gw_ids = [g for g in range(next_gw, next_gw + 5) if g <= max_gw]
     print(f"Fetching GW{next5_gw_ids[0]}–{next5_gw_ids[-1]} fixtures…")
@@ -1055,10 +1095,13 @@ def main():
 
     print("Building PL player ID lookup…")
     pl_name_id_map = build_pl_name_id_map(pl_season_id)
+    opta_id_map    = build_opta_id_map(pl_season_id)
+    print(f"  {len(opta_id_map)} players by Opta code")
 
     print(f"Fetching Shots/SOT/TOB from PL Opta API…")
     for i, p in enumerate(players):
-        pl_id = find_pl_player_id(p["name"], p["team"], pl_name_id_map)
+        pl_id = find_pl_player_id(p["name"], p["team"], pl_name_id_map,
+                                  p["opta_code"], opta_id_map)
         games = p.get("fpl_games", 0)
         if pl_id:
             tob, shots, sot = fetch_player_match_stats(pl_id, pl_fixture_ids, pl_season_id)
@@ -1068,10 +1111,8 @@ def main():
             p["sot_pg"]    = round(sot / games, 1) if games else 0.0
             print(f"  [{i+1}/{len(players)}] {p['name']}: shots={shots} sot={sot} tob={tob} over {games}g")
         else:
-            p["tob_total"] = 0
-            p["tob_pg"]    = 0.0
-            p["shots_pg"]  = 0.0
-            p["sot_pg"]    = 0.0
+            # Unknown, not zero
+            p["tob_total"] = p["tob_pg"] = p["shots_pg"] = p["sot_pg"] = None
             print(f"  [{i+1}/{len(players)}] {p['name']}: ⚠ no PL ID found", file=sys.stderr)
         time.sleep(0.3)
 
@@ -1089,16 +1130,15 @@ def main():
     def _print_summary(title, players_data, rank_key):
         print()
         print(title)
-        print(f"{'#':<3} {'Player':<14} {'EO%':>6} {'Apps':>4} {'Sh/G':>5} {'SOT/G':>6} {'TOB/G':>6} {'Form':>6} {'xGI/G':>7} {'xP*':>5}  Fixture (FDR)")
+        print(f"{'#':<3} {'Player':<14} {'EO%':>6} {'Apps':>4} {'Sh/G':>5} {'SOT/G':>6} {'TOB/G':>6} {'Form':>6} {'xGI/G':>7}  Fixture (FDR)")
         print("-" * 96)
         for p in players_data:
             games = p.get("fpl_games", 0)
             apps = f"{games}{'⚠' if games < 3 else ''}"
             fix  = p.get("fixture_str", "—")
             fdr  = str(p.get("fdr")) if p.get("fdr") is not None else "—"
-            xp   = "—" if p.get("xp_next") is None else p["xp_next"]
-            print(f"{p[rank_key]:<3} {p['name']:<14} {p['eo']:>5.1f}% {apps:>4} {p['shots_pg']:>5} {p['sot_pg']:>6} "
-                  f"{p['tob_pg']:>6} {p['form']:>6} {p['xGI_pg']:>7} {xp:>5}  {fix} ({fdr})")
+            print(f"{p[rank_key]:<3} {p['name']:<14} {p['eo']:>5.1f}% {apps:>4} {_dash(p['shots_pg']):>5} {_dash(p['sot_pg']):>6} "
+                  f"{_dash(p['tob_pg']):>6} {p['form']:>6} {p['xGI_pg']:>7}  {fix} ({fdr})")
 
     _print_summary("Top by Transfers In:", transfer_players, "rank_transfers")
     _print_summary("Top by Effective Ownership:", eo_players, "rank_eo")

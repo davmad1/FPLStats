@@ -1,0 +1,51 @@
+name: Refresh dashboard
+
+# Regenerates the FPL dashboard on a schedule and publishes it to GitHub Pages,
+# so the latest version is always ready at https://davmad1.github.io/FPLStats/
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"   # every 3 hours (off the hour, when Actions is less busy)
+  workflow_dispatch:          # "Run workflow" button for an on-demand refresh
+  push:
+    branches: [main]
+    paths: ["fpl_table.py", ".github/workflows/refresh-dashboard.yml"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate dashboard
+        run: |
+          mkdir -p site
+          python fpl_table.py --out site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
