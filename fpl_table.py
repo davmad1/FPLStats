@@ -57,6 +57,21 @@ def get(url, headers, retries=3, delay=0.3):
             time.sleep(delay * (attempt + 1))
 
 
+PL_RETRY_WAITS = (5, 15, 30, 60)   # seconds
+
+
+def get_pl(url):
+    """GET from the PL Opta API, which occasionally rejects valid requests (e.g. 401)
+    for a short spell. Wait it out rather than failing the whole run."""
+    for wait in PL_RETRY_WAITS:
+        try:
+            return get(url, PL_HEADERS, retries=1)
+        except Exception as e:
+            print(f"  PL API error ({e}); retrying in {wait}s", file=sys.stderr)
+            time.sleep(wait)
+    return get(url, PL_HEADERS, retries=1)
+
+
 # ---------------------------------------------------------------------------
 # FPL API
 # ---------------------------------------------------------------------------
@@ -249,9 +264,8 @@ PL_SEASON_LABEL = "English Premier League Season 2026/2027"
 
 
 def fetch_pl_season_id():
-    data = get(
+    data = get_pl(
         "https://footballapi.pulselive.com/football/competitions/1/compseasons?page=0&pageSize=10",
-        PL_HEADERS,
     )
     for s in data.get("content", []):
         if s.get("label") == PL_SEASON_LABEL:
@@ -261,9 +275,8 @@ def fetch_pl_season_id():
 
 def fetch_pl_fixture_ids(pl_season_id, gw_start, gw_end):
     """Return comma-joined fixture ID strings for the given GW range."""
-    data = get(
+    data = get_pl(
         f"https://footballapi.pulselive.com/football/fixtures?compSeasons={pl_season_id}&comps=1&pageSize=380&sort=asc",
-        PL_HEADERS,
     )
     ids = [
         str(int(f["id"]))
@@ -278,10 +291,9 @@ def build_pl_name_id_map(pl_season_id):
     lookup = {}
     for stat in ["touches_in_opp_box", "appearances"]:
         try:
-            data = get(
+            data = get_pl(
                 f"https://footballapi.pulselive.com/football/stats/ranked/players/{stat}"
                 f"?comps=1&compSeasons={pl_season_id}&pageSize=200&page=0",
-                PL_HEADERS,
             )
             for p in data.get("stats", {}).get("content", []):
                 owner = p["owner"]
@@ -301,10 +313,9 @@ def build_opta_id_map(pl_season_id):
     page = 0
     try:
         while True:
-            data = get(
+            data = get_pl(
                 f"https://footballapi.pulselive.com/football/players?pageSize=100"
                 f"&compSeasons={pl_season_id}&altIds=true&page={page}&type=player",
-                PL_HEADERS,
             )
             for p in data.get("content", []):
                 code = p.get("altIds", {}).get("opta")
@@ -349,10 +360,9 @@ def find_pl_player_id(fpl_name, team_short, pl_name_id_map, opta_code=None, opta
 def fetch_player_match_stats(pl_player_id, fixture_ids, pl_season_id):
     """Return (touches_in_opp_box, total_shots, shots_on_target) for a player
     summed across the given fixtures, all from a single PL Opta API call."""
-    data = get(
+    data = get_pl(
         f"https://footballapi.pulselive.com/football/stats/player/{pl_player_id}"
         f"?comps=1&compSeasons={pl_season_id}&fixtures={fixture_ids}",
-        PL_HEADERS,
     )
     stats = {s.get("name"): s.get("value") for s in data.get("stats", [])}
     tob   = int(stats.get("touches_in_opp_box") or 0)
